@@ -30,8 +30,8 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if it's the admin PIN (0000)
-	if body.Pin == "0000" {
+	// Check if it's the admin PIN (1234)
+	if body.Pin == "1234" {
 		// Admin login
 		token := randToken()
 		if token == "" {
