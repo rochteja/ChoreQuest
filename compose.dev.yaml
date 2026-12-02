@@ -1,0 +1,30 @@
+services:
+  chorequest-dev:
+    image: chorequest-dev:latest
+    pull_policy: never
+    container_name: chorequest-dev
+    restart: unless-stopped
+    ports:
+      - "8086:8080"
+    volumes:
+      - chorequest-dev_data:/data
+    environment:
+      - PORT=8080
+      - DB_PATH=/data/chorequest.db
+      - TZ=America/Detroit
+    # healthcheck:
+    #   test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/settings"]
+    #   interval: 30s
+    #   timeout: 5s
+    #   retries: 3
+    #   start_period: 15s
+    networks:
+      - userbridge
+
+networks:
+  userbridge:
+    external: true
+
+volumes:
+  chorequest-dev_data:
+    driver: local
