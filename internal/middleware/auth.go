@@ -109,21 +109,21 @@ func IsValidSiteSession(token string) bool {
 func RequireSitePin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		isLoginRoute := path == "/api/login" || path == "/api/auth/login"
-		isPublicRoute := path == "/api/site/login" || path == "/api/site/check" || path == "/api/site/logout"
+		isLoginRoute := path == "/api/login"
 		isApiRoute := strings.HasPrefix(path, "/api/")
 
-		// Login endpoints and static assets are always public
-		if isLoginRoute || isPublicRoute || !isApiRoute {
+		// Login endpoint and static assets are always public
+		if isLoginRoute || !isApiRoute {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// Check site access first (0000 PIN creates site_token)
+		// All other API routes require valid site_token (site access PIN)
 		siteToken := ""
 		if c, err := r.Cookie("site_token"); err == nil {
 			siteToken = c.Value
 		}
+
 		if !IsValidSiteSession(siteToken) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -131,33 +131,7 @@ func RequireSitePin(next http.Handler) http.Handler {
 			return
 		}
 
-		// Site access validated, now check user/admin auth for data access
-		adminToken := r.Header.Get("X-Admin-Token")
-		if adminToken == "" {
-			if c, err := r.Cookie("admin_token"); err == nil {
-				adminToken = c.Value
-			}
-		}
-		if IsValidSession(adminToken) {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		userToken := r.Header.Get("X-User-Token")
-		if userToken == "" {
-			if c, err := r.Cookie("user_token"); err == nil {
-				userToken = c.Value
-			}
-		}
-		if IsValidUserSession(userToken) {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// Not authenticated
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+		next.ServeHTTP(w, r)
 	})
 }
 

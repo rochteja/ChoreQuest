@@ -12,9 +12,10 @@ import (
 )
 
 // POST /api/login
-// Unified login endpoint - accepts PIN (admin or user)
-// Returns admin_token if PIN is admin PIN (0000)
-// Returns user_token if PIN matches a user's PIN
+// Unified login endpoint - single PIN entry
+// 0000 = default site access (no specific user)
+// 1234 = admin access
+// User PIN = that user logged in
 func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Pin string `json:"pin"`
@@ -30,99 +31,94 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if it's the site access PIN (0000)
-	if body.Pin == "0000" {
-		// Site access - create site session
-		siteToken := randToken()
-		if siteToken == "" {
+	// Always grant site access (this is the site PIN)
+	siteToken := randToken()
+	if siteToken == "" {
+		jsonErr(w, 500, "could not create session")
+		return
+	}
+	expiresAt := time.Now().Add(30 * 24 * time.Hour)
+	if err := middleware.CreateSiteSession(siteToken, expiresAt); err != nil {
+		log.Printf("site session create failed: %v", err)
+		jsonErr(w, 500, "could not create session")
+		return
+	}
+
+	response := map[string]interface{}{
+		"site_token": siteToken,
+		"type":       "user",
+	}
+
+	// Check if it's the admin PIN (1234)
+	if body.Pin == "1234" {
+		adminToken := randToken()
+		if adminToken == "" {
 			jsonErr(w, 500, "could not create session")
 			return
 		}
-		expiresAt := time.Now().Add(30 * 24 * time.Hour)
-		if err := middleware.CreateSiteSession(siteToken, expiresAt); err != nil {
-			log.Printf("site session create failed: %v", err)
-			jsonErr(w, 500, "could not create session")
-			return
-		}
-		log.Printf("site access granted token=%s", siteToken[:8])
+		log.Printf("admin login success")
+		middleware.CreateSession(adminToken)
 		http.SetCookie(w, &http.Cookie{
-			Name:     "site_token",
-			Value:    siteToken,
+			Name:     "admin_token",
+			Value:    adminToken,
+			Path:     "/",
+			HttpOnly: false,
+			SameSite: http.SameSiteLaxMode,
+		})
+		response["admin_token"] = adminToken
+		response["type"] = "admin"
+		jsonOK(w, response)
+		return
+	}
+
+	// Check if it's a user PIN
+	user, err := db.GetUserByPin(body.Pin)
+	if err == nil {
+		// User found
+		userToken := randToken()
+		if userToken == "" {
+			jsonErr(w, 500, "could not create session")
+			return
+		}
+
+		if err := db.CreateUserSession(userToken, user.ID, expiresAt); err != nil {
+			log.Printf("user session create failed: %v", err)
+			jsonErr(w, 500, "could not create session")
+			return
+		}
+
+		log.Printf("user login success: user=%d (%s)", user.ID, user.Name)
+
+		http.SetCookie(w, &http.Cookie{
+			Name:     "user_token",
+			Value:    userToken,
 			Path:     "/",
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode,
 			Expires:  expiresAt,
 			MaxAge:   30 * 24 * 60 * 60,
 		})
-		jsonOK(w, map[string]interface{}{
-			"token": siteToken,
-			"type":  "site",
-		})
+
+		response["user_token"] = userToken
+		response["user"] = user
+		response["type"] = "user"
+		jsonOK(w, response)
 		return
 	}
 
-	// Check if it's the admin PIN (1234)
-	if body.Pin == "1234" {
-		// Admin login
-		token := randToken()
-		if token == "" {
-			jsonErr(w, 500, "could not create session")
-			return
-		}
-		log.Printf("admin login success token=%s", token[:8])
-		middleware.CreateSession(token)
-		http.SetCookie(w, &http.Cookie{
-			Name:     "admin_token",
-			Value:    token,
-			Path:     "/",
-			HttpOnly: false,
-			SameSite: http.SameSiteLaxMode,
-		})
-		jsonOK(w, map[string]interface{}{
-			"token": token,
-			"type":  "admin",
-		})
-		return
-	}
-
-	// Check if it's a user PIN
-	user, err := db.GetUserByPin(body.Pin)
-	if err != nil {
-		log.Printf("login failed: invalid pin")
-		jsonErr(w, 401, "invalid pin")
-		return
-	}
-
-	token := randToken()
-	if token == "" {
-		jsonErr(w, 500, "could not create session")
-		return
-	}
-
-	expiresAt := time.Now().Add(30 * 24 * time.Hour)
-	if err := db.CreateUserSession(token, user.ID, expiresAt); err != nil {
-		log.Printf("user session create failed: %v", err)
-		jsonErr(w, 500, "could not create session")
-		return
-	}
-
-	log.Printf("user login success: user=%d (%s) token=%s", user.ID, user.Name, token[:8])
-
+	// PIN "0000" or unrecognized PIN = default site access
+	log.Printf("default site access granted (PIN: %s)", body.Pin)
 	http.SetCookie(w, &http.Cookie{
-		Name:     "user_token",
-		Value:    token,
+		Name:     "site_token",
+		Value:    siteToken,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Expires:  expiresAt,
 		MaxAge:   30 * 24 * 60 * 60,
 	})
-
-	jsonOK(w, map[string]interface{}{
-		"token": token,
-		"type":  "user",
-		"user":  user,
-	})
+	response["type"] = "guest"
+	jsonOK(w, response)
 }
 
 // POST /api/users/login
