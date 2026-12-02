@@ -2,36 +2,30 @@
 
 ## Overview
 
-The user management system allows individual family members to log in with their own PIN to identify themselves in the app. This enables action tracking, push notifications with user attribution, and future assignment of tasks to specific users.
+The user management system allows individual family members to log in with their own PIN to identify themselves in the app. The app uses a **unified login screen** where:
+
+- **PIN `0000`** = Admin access (manage users)
+- **Custom PINs** = Individual user login
+
+This enables action tracking, push notifications with user attribution, and task assignment.
 
 ## Architecture
 
-### Two-Layer Authentication
+### Single Entry Point Authentication
 
-1. **Site Access Layer** (Global PIN)
-   - Endpoint: `POST /api/site/login`
-   - PIN: `0000` (default)
-   - Purpose: Gates access to the entire application for all family members
-   - Duration: 30-day session
-
-2. **User Authentication Layer** (Individual PIN)
-   - Endpoint: `POST /api/users/login`
-   - PIN: User-specific (e.g., parent PIN: `1234`, child PIN: `5678`)
-   - Purpose: Identifies which family member is using the app
-   - Duration: 30-day session per user
-
-### Session Management
-
-- **Site Sessions**: Stored in `site_sessions` table
-  - Single token per family
-  - Valid for 30 days
-  - Gates access to all API routes
-
-- **User Sessions**: Stored in `user_sessions` table
-  - One token per logged-in user
-  - Linked to user ID via foreign key
-  - Expires after 30 days
-  - Used to track who performed actions
+```
+Single PIN Entry Screen
+        ↓
+Admin PIN (0000)?  ──YES──> Admin Session
+        │                   • Admin Panel Access
+       NO                   • Manage Users
+        │
+User PIN?  ──YES──> User Session
+        │          • App Access
+       NO           • Track Actions
+        │
+   Error Response
+```
 
 ## Database Schema
 
@@ -62,32 +56,28 @@ CREATE TABLE user_sessions (
 
 ## API Endpoints
 
-### Public User Endpoints
+### Unified Login
 
-#### User Login
+#### Login (Admin or User)
 ```
-POST /api/users/login
+POST /api/login
 Content-Type: application/json
 
 {
-  "user_id": 1,
-  "pin": "5678"
+  "pin": "0000"  or user PIN "5678"
 }
 
 Response: 200 OK
 {
   "token": "a1b2c3d4e5f6...",
-  "user": {
-    "id": 1,
-    "name": "Jake",
-    "icon": "user",
-    "color": "#3b82f6",
-    "created_at": "2026-12-02T10:00:00Z"
-  }
+  "type": "admin" or "user",
+  "user": {... only for user login}
 }
 ```
 
-#### User Logout
+### User Endpoints
+
+#### Logout
 ```
 POST /api/users/logout
 X-User-Token: a1b2c3d4e5f6...
@@ -106,13 +96,7 @@ Cookie: user_token=a1b2c3d4e5f6...
 Response: 200 OK
 {
   "authorized": true,
-  "user": {
-    "id": 1,
-    "name": "Jake",
-    "icon": "user",
-    "color": "#3b82f6",
-    "created_at": "2026-12-02T10:00:00Z"
-  }
+  "user": {...}
 }
 ```
 
@@ -144,13 +128,7 @@ Response: 200 OK
     "color": "#3b82f6",
     "created_at": "2026-12-02T10:00:00Z"
   },
-  {
-    "id": 2,
-    "name": "Sarah",
-    "icon": "user",
-    "color": "#ec4899",
-    "created_at": "2026-12-02T10:05:00Z"
-  }
+  ...
 ]
 ```
 
@@ -253,7 +231,16 @@ type User struct {
 
 ### First Time Setup
 
-1. **Admin creates users**
+1. **Admin logs in** with admin PIN to access admin panel:
+   ```
+   POST /api/login
+   {
+     "pin": "0000"
+   }
+   ```
+   Response includes admin_token
+
+2. **Admin creates users**:
    ```
    POST /api/admin/users
    {
@@ -264,39 +251,29 @@ type User struct {
    }
    ```
 
-2. **User logs in with site PIN**
-   ```
-   POST /api/site/login
-   {
-     "pin": "0000"
-   }
-   ```
+### Regular User Login
 
-3. **Frontend fetches available users**
+1. **User enters their PIN** at login screen:
    ```
-   GET /api/users
-   ```
-
-4. **User selects their account and enters PIN**
-   ```
-   POST /api/users/login
+   POST /api/login
    {
-     "user_id": 1,
      "pin": "5678"
    }
    ```
+   Response includes user_token and user info
 
-5. **User is now authenticated and can perform actions**
-   - Frontend stores `user_token` in localStorage or cookie
-   - Frontend includes `X-User-Token` header or cookie with API requests
+2. **Frontend stores user_token** in localStorage or cookie
 
-### Subsequent Usage
+3. **All API requests** include the user_token
 
-1. User opens app
-2. Check site access: `GET /api/site/check`
-3. Check user session: `GET /api/users/check`
-4. If both valid, show app; otherwise, prompt for login
-5. User logs out: `POST /api/users/logout`
+### Logout
+
+1. **User logs out**:
+   ```
+   POST /api/users/logout
+   X-User-Token: <token>
+   ```
+
 
 ## Security Notes
 
