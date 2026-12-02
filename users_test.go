@@ -3,10 +3,13 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,6 +86,37 @@ func TestManageUsersAndSignIn(t *testing.T) {
 	if body := request(user, "GET", "/api/users/me", "", 200); !strings.Contains(body, `"name":"Sam's profile"`) {
 		t.Fatal("user PIN did not identify the edited profile")
 	}
+
+	request(user, "POST", "/api/auth/login", `{"pin":"1234"}`, 200)
+	origin, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens := make(map[string]string)
+	for _, cookie := range user.Jar.Cookies(origin) {
+		tokens[cookie.Name] = cookie.Value
+	}
+	if tokens["site_token"] == "" || tokens["user_token"] == "" || tokens["admin_token"] == "" {
+		t.Fatal("expected site, user, and admin cookies before logout")
+	}
+	request(user, "POST", "/api/site/logout", "", 200)
+	if len(user.Jar.Cookies(origin)) != 0 {
+		t.Fatal("site logout did not clear the session cookies")
+	}
+	if middleware.IsValidSiteSession(tokens["site_token"]) || middleware.IsValidSession(tokens["admin_token"]) {
+		t.Fatal("site or admin session remained valid after logout")
+	}
+	if _, err := db.GetUserIDFromSession(tokens["user_token"]); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expected the old user session to be deleted, got %v", err)
+	}
+	request(user, "GET", "/api/users/me", "", 401)
+	request(user, "POST", "/api/site/logout", "", 200)
+	request(user, "POST", "/api/site/login", `{"pin":"4567"}`, 200)
+	if body := request(user, "GET", "/api/users/me", "", 200); !strings.Contains(body, `"name":"Lee"`) {
+		t.Fatal("signing back in did not switch the user")
+	}
+	request(user, "GET", "/api/admin/dashboard", "", 401)
+
 	request(admin, "PUT", "/api/admin/users/1", `{"name":"Sam","pin":"6789"}`, 200)
 	request(user, "POST", "/api/site/login", `{"pin":"0234"}`, 401)
 	request(user, "POST", "/api/site/login", `{"pin":"6789"}`, 200)

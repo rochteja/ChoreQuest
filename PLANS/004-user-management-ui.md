@@ -41,6 +41,8 @@ Once users are created, they can log in at the site lock screen by entering thei
 3. User gains access and is identified as that user
 4. The app can look up the signed-in user. Task assignment and notification attribution are separate features.
 
+To switch users on the same device, select **Sign out of ChoreQuest** (the door-and-arrow button in the main header), then enter the other user's PIN. From Admin, choose **Back to App** to reach the main header.
+
 ## Technical Details
 
 ### Backend (Already Implemented)

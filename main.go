@@ -91,6 +91,7 @@ func newAppMux() *http.ServeMux {
 	// Site lock screen (frontend uses this for initial PIN entry)
 	mux.HandleFunc("POST /api/site/login", handlers.UnifiedLogin)
 	mux.HandleFunc("GET /api/site/check", handlers.SiteCheck)
+	mux.HandleFunc("POST /api/site/logout", handlers.SiteLogout)
 
 	// User auth endpoints (kept for compatibility, but /api/login is primary)
 	mux.HandleFunc("POST /api/users/login", handlers.UserLogin)

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chorequest-v19';
+const CACHE_NAME = 'chorequest-v20';
 const STATIC_ASSETS = [
   '/',
   '/static/css/app.css',

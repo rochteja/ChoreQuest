@@ -110,10 +110,11 @@ func RequireSitePin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		isLoginRoute := path == "/api/login" || path == "/api/site/login"
+		isSiteLogout := r.Method == http.MethodPost && path == "/api/site/logout"
 		isApiRoute := strings.HasPrefix(path, "/api/")
 
-		// Login endpoint and static assets are always public
-		if isLoginRoute || !isApiRoute {
+		// Allow logout to clear cookies even if the site session has expired.
+		if isLoginRoute || isSiteLogout || !isApiRoute {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -169,4 +170,3 @@ func RequireUserAuth(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
-

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -542,6 +543,23 @@ func CreateUserSession(token string, userID int, expiresAt time.Time) error {
 func DeleteUserSession(token string) error {
 	_, err := DB.Exec(`DELETE FROM user_sessions WHERE token = ?`, token)
 	return err
+}
+
+// DeleteAccessSessions revokes the browser's site and user sessions together.
+func DeleteAccessSessions(ctx context.Context, siteToken, userToken string) error {
+	tx, err := DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM site_sessions WHERE token = ?`, siteToken); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_sessions WHERE token = ?`, userToken); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // GetUserIDFromSession retrieves the user ID from a session token
