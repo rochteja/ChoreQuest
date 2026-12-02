@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChoreQuest API Docs</title>
+<style>
+  :root{--bg:#f8fafc;--surface:#fff;--border:#e2e8f0;--text:#0f172a;--text2:#475569;--accent:#6366f1;--get:#10b981;--post:#6366f1;--put:#f59e0b;--del:#ef4444}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);padding:24px 16px 60px;max-width:900px;margin:0 auto}
+  h1{font-size:1.5rem;font-weight:800;background:linear-gradient(135deg,var(--accent),#a855f7);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .sub{color:var(--text2);font-size:.9rem;margin:6px 0 24px}
+  .tag-group{margin-bottom:28px}
+  .tag-title{font-size:1.1rem;font-weight:700;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid var(--border)}
+  .endpoint{background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:8px;overflow:hidden}
+  .endpoint-head{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer}
+  .method{font-size:.7rem;font-weight:800;color:#fff;padding:3px 8px;border-radius:6px;min-width:52px;text-align:center;flex-shrink:0}
+  .method.get{background:var(--get)}.method.post{background:var(--post)}.method.put{background:var(--put)}.method.delete{background:var(--del)}
+  .path{font-family:ui-monospace,monospace;font-size:.85rem;flex:1}
+  .summary{font-size:.8rem;color:var(--text2);display:none}
+  .lock{font-size:.85rem;opacity:.6}
+  .endpoint-body{display:none;padding:0 14px 14px;font-size:.82rem;color:var(--text2)}
+  .endpoint.open .endpoint-body{display:block}
+  .endpoint.open .path{white-space:normal}
+  @media(min-width:640px){.summary{display:block}}
+</style>
+</head>
+<body>
+  <h1>ChoreQuest API</h1>
+  <div class="sub" id="sub">Loading spec…</div>
+  <div id="content"></div>
+
+<script>
+const METHOD_ORDER = ['get','post','put','delete'];
+
+fetch('/static/openapi.json')
+  .then(r => r.json())
+  .then(spec => render(spec))
+  .catch(() => { document.getElementById('sub').textContent = 'Failed to load openapi.json'; });
+
+function render(spec) {
+  document.getElementById('sub').textContent = `${spec.info.description || ''} · v${spec.info.version}`;
+
+  const byTag = {};
+  Object.entries(spec.paths).forEach(([path, methods]) => {
+    METHOD_ORDER.forEach(m => {
+      if (!methods[m]) return;
+      const op = methods[m];
+      const tag = (op.tags && op.tags[0]) || 'Other';
+      (byTag[tag] = byTag[tag] || []).push({ path, method: m, op });
+    });
+  });
+
+  const content = document.getElementById('content');
+  (spec.tags || Object.keys(byTag).map(t => ({name:t}))).forEach(tagDef => {
+    const items = byTag[tagDef.name];
+    if (!items || !items.length) return;
+
+    const group = document.createElement('div');
+    group.className = 'tag-group';
+    group.innerHTML = `<div class="tag-title">${tagDef.name}</div>`;
+
+    items.forEach(({path, method, op}) => {
+      const locked = !!(op.security && op.security.length);
+      const el = document.createElement('div');
+      el.className = 'endpoint';
+      el.innerHTML = `
+        <div class="endpoint-head">
+          <span class="method ${method}">${method.toUpperCase()}</span>
+          <span class="path">${path}</span>
+          <span class="summary">${op.summary || ''}</span>
+          ${locked ? '<span class="lock">🔒</span>' : ''}
+        </div>
+        <div class="endpoint-body">
+          <div>${op.summary || ''}</div>
+          ${locked ? '<div style="margin-top:6px">Requires admin token (X-Admin-Token header)</div>' : ''}
+        </div>`;
+      el.querySelector('.endpoint-head').addEventListener('click', () => el.classList.toggle('open'));
+      group.appendChild(el);
+    });
+
+    content.appendChild(group);
+  });
+}
+</script>
+</body>
+</html>

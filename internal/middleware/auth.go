@@ -1,0 +1,136 @@
+package middleware
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"chorequest/internal/db"
+)
+
+var (
+	sessions  = map[string]bool{}
+	sessionMu sync.RWMutex
+)
+
+func CreateSession(token string) {
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+
+	sessions[token] = true
+}
+
+func DeleteSession(token string) {
+	sessionMu.Lock()
+	defer sessionMu.Unlock()
+
+	delete(sessions, token)
+}
+
+func IsValidSession(token string) bool {
+	sessionMu.RLock()
+	defer sessionMu.RUnlock()
+
+	return sessions[token]
+}
+
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.Header.Get("X-Admin-Token")
+
+		if token == "" {
+			if c, err := r.Cookie("admin_token"); err == nil {
+				token = c.Value
+			}
+		}
+
+		if !IsValidSession(token) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+
+			json.NewEncoder(w).Encode(
+				map[string]string{
+					"error": "unauthorized",
+				},
+			)
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func VerifyPin(pin string) bool {
+	stored, err := db.GetSetting("admin_pin")
+	if err != nil {
+		return false
+	}
+
+	return pin == stored
+}
+
+func VerifySitePin(pin string) bool {
+	stored, err := db.GetSetting("site_pin")
+	if err != nil {
+		return false
+	}
+
+	return pin == stored
+}
+
+func CreateSiteSession(token string, expiresAt time.Time) error {
+	_, err := db.DB.Exec(`INSERT INTO site_sessions (token, expires_at) VALUES (?, ?)`, token, expiresAt)
+	return err
+}
+
+func DeleteSiteSession(token string) {
+	db.DB.Exec(`DELETE FROM site_sessions WHERE token=?`, token)
+}
+
+func IsValidSiteSession(token string) bool {
+	if token == "" {
+		return false
+	}
+	var expiresAt time.Time
+	err := db.DB.QueryRow(`SELECT expires_at FROM site_sessions WHERE token=?`, token).Scan(&expiresAt)
+	if err != nil {
+		return false
+	}
+	if time.Now().After(expiresAt) {
+		db.DB.Exec(`DELETE FROM site_sessions WHERE token=?`, token)
+		return false
+	}
+	return true
+}
+
+func RequireSitePin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		isSiteAuthRoute := path == "/api/site/login" || path == "/api/site/check" || path == "/api/site/logout"
+		isApiRoute := strings.HasPrefix(path, "/api/")
+
+		// Static assets, the SPA shell, manifest, and service worker stay public —
+		// they hold no data. Only /api/* routes (other than the site-auth ones) are gated.
+		if isSiteAuthRoute || !isApiRoute {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		token := ""
+		if c, err := r.Cookie("site_token"); err == nil {
+			token = c.Value
+		}
+
+		if !IsValidSiteSession(token) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{"error": "site_locked"})
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}

@@ -1,0 +1,436 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ChoreQuest API",
+    "description": "Family chore tracking, rewards, and shopping list API.",
+    "version": "1.0.0"
+  },
+  "servers": [{ "url": "/" }],
+  "tags": [
+    { "name": "Site Auth", "description": "Whole-app PIN gate" },
+    { "name": "Admin Auth", "description": "Admin panel PIN auth" },
+    { "name": "Settings" },
+    { "name": "Kids" },
+    { "name": "Chores" },
+    { "name": "Rewards" },
+    { "name": "Shopping" },
+    { "name": "Todos" },
+    { "name": "Admin" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "siteCookie": { "type": "apiKey", "in": "cookie", "name": "site_token" },
+      "adminToken": { "type": "apiKey", "in": "header", "name": "X-Admin-Token" }
+    },
+    "schemas": {
+      "Kid": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "icon": { "type": "string" },
+          "color": { "type": "string" },
+          "points": { "type": "integer" },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Chore": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "icon": { "type": "string" },
+          "color": { "type": "string" },
+          "points": { "type": "integer" },
+          "recurrence": { "type": "string", "enum": ["daily", "weekly", "onetime"] },
+          "reset_day": { "type": "integer", "nullable": true },
+          "reset_time": { "type": "string" },
+          "assignment": { "type": "string", "enum": ["single", "all_individual", "all_first"] },
+          "assigned_kid": { "type": "integer", "nullable": true },
+          "active": { "type": "boolean" }
+        }
+      },
+      "ChoreCompletion": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "chore_id": { "type": "integer" },
+          "kid_id": { "type": "integer" },
+          "completed_at": { "type": "string", "format": "date-time" },
+          "points_earned": { "type": "integer" }
+        }
+      },
+      "Reward": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "icon": { "type": "string" },
+          "color": { "type": "string" },
+          "cost": { "type": "integer" },
+          "active": { "type": "boolean" }
+        }
+      },
+      "RewardClaim": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "reward_id": { "type": "integer" },
+          "kid_id": { "type": "integer" },
+          "status": { "type": "string", "enum": ["pending", "approved", "denied"] },
+          "claimed_at": { "type": "string", "format": "date-time" },
+          "reviewed_at": { "type": "string", "format": "date-time", "nullable": true },
+          "note": { "type": "string" },
+          "reward_name": { "type": "string" },
+          "reward_icon": { "type": "string" },
+          "reward_color": { "type": "string" },
+          "reward_cost": { "type": "integer" },
+          "kid_name": { "type": "string" }
+        }
+      },
+      "ShoppingList": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "icon": { "type": "string" },
+          "color": { "type": "string" }
+        }
+      },
+      "ShoppingItem": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "list_id": { "type": "integer" },
+          "name": { "type": "string" },
+          "category": { "type": "string" },
+          "quantity": { "type": "string" },
+          "checked": { "type": "boolean" }
+        }
+      },
+      "ShoppingCategory": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "list_id": { "type": "integer" },
+          "name": { "type": "string" },
+          "color": { "type": "string" },
+          "sort": { "type": "integer" }
+        }
+      },
+      "Todo": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "text": { "type": "string" },
+          "priority": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "checked": { "type": "boolean" },
+          "due_date": { "type": "string", "format": "date", "nullable": true },
+          "recurrence": { "type": "string", "enum": ["none", "daily", "weekly"] },
+          "recur_day": { "type": "integer", "nullable": true },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": { "error": { "type": "string" } }
+      }
+    }
+  },
+  "paths": {
+    "/api/site/login": {
+      "post": {
+        "tags": ["Site Auth"],
+        "summary": "Unlock the whole app with the site PIN",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "pin": { "type": "string" } } } } }
+        },
+        "responses": { "200": { "description": "Sets site_token cookie" }, "401": { "description": "Invalid PIN" } }
+      }
+    },
+    "/api/site/check": {
+      "get": {
+        "tags": ["Site Auth"],
+        "summary": "Check whether the current session is authorized",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/site/logout": {
+      "post": { "tags": ["Site Auth"], "summary": "Clear site session", "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Admin Auth"],
+        "summary": "Log into the admin panel",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "pin": { "type": "string" } } } } }
+        },
+        "responses": { "200": { "description": "Returns admin token" }, "401": { "description": "Invalid PIN" } }
+      }
+    },
+    "/api/auth/logout": {
+      "post": { "tags": ["Admin Auth"], "summary": "Log out of admin panel", "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": ["Settings"],
+        "summary": "Get public settings (app name, theme)",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/settings": {
+      "post": {
+        "tags": ["Settings"],
+        "summary": "Update settings (app_name, theme, admin_pin, site_pin)",
+        "security": [{ "adminToken": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/kids": {
+      "get": {
+        "tags": ["Kids"],
+        "summary": "List all kids",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Kid" } } } } } }
+      }
+    },
+    "/api/admin/kids": {
+      "post": {
+        "tags": ["Kids"],
+        "summary": "Create a kid",
+        "security": [{ "adminToken": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Kid" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/kids/{id}": {
+      "put": {
+        "tags": ["Kids"], "summary": "Update a kid", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Kids"], "summary": "Delete a kid", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/kids/{id}/points": {
+      "post": {
+        "tags": ["Kids"], "summary": "Adjust a kid's points", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "delta": { "type": "integer" }, "reason": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/kids/{id}/transactions": {
+      "get": {
+        "tags": ["Kids"], "summary": "Get a kid's point transaction history", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/chores": {
+      "get": {
+        "tags": ["Chores"], "summary": "List all chores",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Chore" } } } } } }
+      }
+    },
+    "/api/chores/status": {
+      "get": {
+        "tags": ["Chores"], "summary": "Get today's/this week's completions",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ChoreCompletion" } } } } } }
+      }
+    },
+    "/api/chores/{id}/complete": {
+      "post": {
+        "tags": ["Chores"], "summary": "Mark a chore complete for a kid",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "kid_id": { "type": "integer" } } } } } },
+        "responses": { "200": { "description": "OK" }, "400": { "description": "Already completed / inactive" } }
+      }
+    },
+    "/api/admin/chores": {
+      "post": {
+        "tags": ["Chores"], "summary": "Create a chore", "security": [{ "adminToken": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Chore" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/chores/{id}": {
+      "put": {
+        "tags": ["Chores"], "summary": "Update a chore", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Chores"], "summary": "Delete a chore", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/chores/{id}/reset": {
+      "post": {
+        "tags": ["Chores"], "summary": "Reactivate a one-time chore", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/rewards": {
+      "get": {
+        "tags": ["Rewards"], "summary": "List all rewards",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Reward" } } } } } }
+      }
+    },
+    "/api/rewards/{id}/claim": {
+      "post": {
+        "tags": ["Rewards"], "summary": "Claim a reward for a kid (pending admin approval)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "kid_id": { "type": "integer" } } } } } },
+        "responses": { "200": { "description": "OK" }, "400": { "description": "Insufficient points" } }
+      }
+    },
+    "/api/admin/rewards": {
+      "post": {
+        "tags": ["Rewards"], "summary": "Create a reward", "security": [{ "adminToken": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Reward" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/rewards/{id}": {
+      "put": {
+        "tags": ["Rewards"], "summary": "Update a reward", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Rewards"], "summary": "Delete a reward", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/claims": {
+      "get": {
+        "tags": ["Rewards"], "summary": "List reward claims", "security": [{ "adminToken": [] }],
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/RewardClaim" } } } } } }
+      }
+    },
+    "/api/admin/claims/{id}/review": {
+      "post": {
+        "tags": ["Rewards"], "summary": "Approve or deny a reward claim", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["approve", "deny"] }, "note": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/shopping/lists": {
+      "get": {
+        "tags": ["Shopping"], "summary": "List all shopping lists",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ShoppingList" } } } } } }
+      }
+    },
+    "/api/shopping/lists/{id}/items": {
+      "get": {
+        "tags": ["Shopping"], "summary": "Get items and categories for a list",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["Shopping"], "summary": "Add an item to a list",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingItem" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/shopping/items/{id}": {
+      "put": {
+        "tags": ["Shopping"], "summary": "Update an item",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Shopping"], "summary": "Delete an item",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/shopping/lists/{id}/clear-checked": {
+      "post": {
+        "tags": ["Shopping"], "summary": "Clear checked items from a list",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/shopping/lists": {
+      "post": {
+        "tags": ["Shopping"], "summary": "Create a shopping list", "security": [{ "adminToken": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingList" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/shopping/lists/{id}": {
+      "put": {
+        "tags": ["Shopping"], "summary": "Update a shopping list", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Shopping"], "summary": "Delete a shopping list", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/shopping/lists/{id}/categories": {
+      "post": {
+        "tags": ["Shopping"], "summary": "Add a category to a list", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShoppingCategory" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/admin/shopping/categories/{id}": {
+      "delete": {
+        "tags": ["Shopping"], "summary": "Delete a category", "security": [{ "adminToken": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/todos": {
+      "get": {
+        "tags": ["Todos"], "summary": "List all to-dos",
+        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Todo" } } } } } }
+      },
+      "post": {
+        "tags": ["Todos"], "summary": "Add a to-do",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Todo" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/todos/{id}": {
+      "put": {
+        "tags": ["Todos"], "summary": "Update a to-do",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Todos"], "summary": "Delete a to-do",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/todos/clear-checked": {
+      "post": { "tags": ["Todos"], "summary": "Delete all checked to-dos", "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/admin/dashboard": {
+      "get": { "tags": ["Admin"], "summary": "Get dashboard stats", "security": [{ "adminToken": [] }], "responses": { "200": { "description": "OK" } } }
+    },
+    "/api/admin/query": {
+      "post": {
+        "tags": ["Admin"], "summary": "Run raw SQL against the database", "security": [{ "adminToken": [] }],
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "sql": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  }
+}

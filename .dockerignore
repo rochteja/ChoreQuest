@@ -1,0 +1,9 @@
+# Don't copy these into the build context
+*.tar.gz
+*.db
+*.db-shm
+*.db-wal
+gen_icons.py
+.git
+.gitignore
+README.md

@@ -1,0 +1,47 @@
+{
+  "version": "1.0",
+  "session": {
+    "new": true,
+    "sessionId": "amzn1.echo-api.session.test-session",
+    "application": {
+      "applicationId": "amzn1.ask.skill.ed79b0c6-025d-45bf-93f7-835b5f734eb2"
+    },
+    "user": {
+      "userId": "amzn1.ask.account.test-user"
+    }
+  },
+  "context": {
+    "System": {
+      "application": {
+        "applicationId": "amzn1.ask.skill.ed79b0c6-025d-45bf-93f7-835b5f734eb2"
+      },
+      "user": {
+        "userId": "amzn1.ask.account.test-user"
+      },
+      "device": {
+        "deviceId": "amzn1.ask.device.test-device",
+        "supportedInterfaces": {}
+      },
+      "apiEndpoint": "https://api.amazonalexa.com",
+      "apiAccessToken": "test-token"
+    }
+  },
+  "request": {
+    "type": "IntentRequest",
+    "requestId": "amzn1.echo-api.request.test-request",
+    "timestamp": "2026-12-01T15:00:00Z",
+    "locale": "en-US",
+    "intent": {
+      "name": "AddShoppingItemIntent",
+      "confirmationStatus": "NONE",
+      "slots": {
+        "item": {
+          "name": "item",
+          "value": "two bottles of milk",
+          "confirmationStatus": "NONE",
+          "source": "USER"
+        }
+      }
+    }
+  }
+}
