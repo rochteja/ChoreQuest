@@ -308,6 +308,7 @@ function showAdminPage(page) {
 
   const loaders = {
     dashboard: loadAdminDashboard,
+    users: loadAdminUsers,
     kids: loadAdminKids,
     chores: loadAdminChores,
     rewards: loadAdminRewards,

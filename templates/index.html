@@ -269,6 +269,13 @@
       </button>
 
       <div class="admin-section-label">Manage</div>
+      <button class="admin-nav-item" data-page="users" onclick="showAdminPage('users')">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:18px;height:18px">
+          <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
+          <path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>
+        </svg>
+        Users
+      </button>
       <button class="admin-nav-item" data-page="kids" onclick="showAdminPage('kids')">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:18px;height:18px">
           <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
@@ -341,6 +348,7 @@
     <!-- Admin Content -->
     <div class="admin-content">
       <div class="admin-page active" id="admin-page-dashboard"></div>
+      <div class="admin-page" id="admin-page-users"></div>
       <div class="admin-page" id="admin-page-kids"></div>
       <div class="admin-page" id="admin-page-chores"></div>
       <div class="admin-page" id="admin-page-rewards"></div>
@@ -410,6 +418,7 @@
 <script src="/static/js/notes.js"></script>
 <script src="/static/js/calendar.js"></script>
 <script src="/static/js/admin.js"></script>
+<script src="/static/js/admin-users.js"></script>
 <script src="/static/js/admin-shopping.js"></script>
 <script>
 // ===== SITE LOCK =====
