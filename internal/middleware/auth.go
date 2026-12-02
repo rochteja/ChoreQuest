@@ -109,29 +109,43 @@ func IsValidSiteSession(token string) bool {
 func RequireSitePin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		isSiteAuthRoute := path == "/api/site/login" || path == "/api/site/check" || path == "/api/site/logout"
+		isLoginRoute := path == "/api/login" || path == "/api/auth/login"
+		isPublicRoute := path == "/api/site/login" || path == "/api/site/check" || path == "/api/site/logout"
 		isApiRoute := strings.HasPrefix(path, "/api/")
 
-		// Static assets, the SPA shell, manifest, and service worker stay public —
-		// they hold no data. Only /api/* routes (other than the site-auth ones) are gated.
-		if isSiteAuthRoute || !isApiRoute {
+		// Login endpoints and static assets are always public
+		if isLoginRoute || isPublicRoute || !isApiRoute {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		token := ""
-		if c, err := r.Cookie("site_token"); err == nil {
-			token = c.Value
+		// All other API routes require either admin or user auth
+		adminToken := r.Header.Get("X-Admin-Token")
+		if adminToken == "" {
+			if c, err := r.Cookie("admin_token"); err == nil {
+				adminToken = c.Value
+			}
 		}
-
-		if !IsValidSiteSession(token) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]string{"error": "site_locked"})
+		if IsValidSession(adminToken) {
+			next.ServeHTTP(w, r)
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		userToken := r.Header.Get("X-User-Token")
+		if userToken == "" {
+			if c, err := r.Cookie("user_token"); err == nil {
+				userToken = c.Value
+			}
+		}
+		if IsValidUserSession(userToken) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// Not authenticated
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
 	})
 }
 

@@ -11,6 +11,90 @@ import (
 	"chorequest/internal/middleware"
 )
 
+// POST /api/login
+// Unified login endpoint - accepts PIN (admin or user)
+// Returns admin_token if PIN is admin PIN (0000)
+// Returns user_token if PIN matches a user's PIN
+func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Pin string `json:"pin"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		log.Printf("login decode failed: %v", err)
+		jsonErr(w, 400, "bad request")
+		return
+	}
+
+	if body.Pin == "" {
+		jsonErr(w, 400, "pin is required")
+		return
+	}
+
+	// Check if it's the admin PIN
+	adminPin, _ := db.GetSetting("admin_pin")
+	if body.Pin == adminPin {
+		// Admin login
+		token := randToken()
+		if token == "" {
+			jsonErr(w, 500, "could not create session")
+			return
+		}
+		log.Printf("admin login success token=%s", token[:8])
+		middleware.CreateSession(token)
+		http.SetCookie(w, &http.Cookie{
+			Name:     "admin_token",
+			Value:    token,
+			Path:     "/",
+			HttpOnly: false,
+			SameSite: http.SameSiteLaxMode,
+		})
+		jsonOK(w, map[string]interface{}{
+			"token": token,
+			"type":  "admin",
+		})
+		return
+	}
+
+	// Check if it's a user PIN
+	user, err := db.GetUserByPin(body.Pin)
+	if err != nil {
+		log.Printf("login failed: invalid pin")
+		jsonErr(w, 401, "invalid pin")
+		return
+	}
+
+	token := randToken()
+	if token == "" {
+		jsonErr(w, 500, "could not create session")
+		return
+	}
+
+	expiresAt := time.Now().Add(30 * 24 * time.Hour)
+	if err := db.CreateUserSession(token, user.ID, expiresAt); err != nil {
+		log.Printf("user session create failed: %v", err)
+		jsonErr(w, 500, "could not create session")
+		return
+	}
+
+	log.Printf("user login success: user=%d (%s) token=%s", user.ID, user.Name, token[:8])
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     "user_token",
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expiresAt,
+		MaxAge:   30 * 24 * 60 * 60,
+	})
+
+	jsonOK(w, map[string]interface{}{
+		"token": token,
+		"type":  "user",
+		"user":  user,
+	})
+}
+
 // POST /api/users/login
 // User login with PIN
 func UserLogin(w http.ResponseWriter, r *http.Request) {

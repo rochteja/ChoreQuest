@@ -491,6 +491,19 @@ func VerifyUserPin(userID int, pin string) bool {
 	return pin == stored
 }
 
+// GetUserByPin retrieves a user by their PIN
+func GetUserByPin(pin string) (*models.User, error) {
+	user := &models.User{}
+	err := DB.QueryRow(
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE pin = ?`,
+		pin,
+	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get user by pin: %w", err)
+	}
+	return user, nil
+}
+
 // CreateUserSession creates a user session
 func CreateUserSession(token string, userID int, expiresAt time.Time) error {
 	_, err := DB.Exec(

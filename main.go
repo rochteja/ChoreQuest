@@ -70,21 +70,21 @@ func main() {
 	// SPA - all non-API routes serve index.html
 	mux.HandleFunc("GET /", serveIndex)
 
-	// Site access (gate for the whole app)
-	mux.HandleFunc("POST /api/site/login", handlers.SiteLogin)
-	mux.HandleFunc("GET /api/site/check", handlers.SiteCheck)
-	mux.HandleFunc("POST /api/site/logout", handlers.SiteLogout)
+	// Unified login (admin or user PIN)
+	mux.HandleFunc("POST /api/login", handlers.UnifiedLogin)
 
-	// User auth (individual user login)
+	// User auth endpoints (kept for compatibility, but /api/login is primary)
 	mux.HandleFunc("POST /api/users/login", handlers.UserLogin)
 	mux.HandleFunc("POST /api/users/logout", handlers.UserLogout)
 	mux.HandleFunc("GET /api/users/check", handlers.UserCheck)
 	mux.HandleFunc("GET /api/users/me", handlers.GetCurrentUser)
 	mux.HandleFunc("GET /api/users", handlers.ListUsers)
 
-	// Public API
+	// Admin login (kept for compatibility)
 	mux.HandleFunc("POST /api/auth/login", handlers.Login)
 	mux.HandleFunc("POST /api/auth/logout", handlers.Logout)
+
+	// Public API
 	mux.HandleFunc("GET /api/settings", handlers.GetSettings)
 	mux.HandleFunc("GET /api/push/public-key", handlers.PushPublicKey)
 	mux.HandleFunc("POST /api/push/subscribe", handlers.SubscribePush)
