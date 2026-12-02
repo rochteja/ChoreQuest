@@ -134,3 +134,39 @@ func RequireSitePin(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// User Session Management
+
+// IsValidUserSession checks if a user session is valid
+func IsValidUserSession(token string) bool {
+	_, err := db.GetUserIDFromSession(token)
+	return err == nil
+}
+
+// GetUserIDFromToken retrieves the user ID from a session token
+func GetUserIDFromToken(token string) (int, error) {
+	return db.GetUserIDFromSession(token)
+}
+
+// RequireUserAuth is middleware that requires user authentication
+func RequireUserAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.Header.Get("X-User-Token")
+
+		if token == "" {
+			if c, err := r.Cookie("user_token"); err == nil {
+				token = c.Value
+			}
+		}
+
+		if !IsValidUserSession(token) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+

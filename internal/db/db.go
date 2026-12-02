@@ -6,6 +6,8 @@ import (
 	"log"
 	"time"
 
+	"chorequest/internal/models"
+
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -219,6 +221,23 @@ CREATE TABLE IF NOT EXISTS notes (
 	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS users (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	name       TEXT NOT NULL UNIQUE,
+	pin        TEXT NOT NULL,
+	icon       TEXT NOT NULL DEFAULT 'user',
+	color      TEXT NOT NULL DEFAULT '#3b82f6',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+	token      TEXT PRIMARY KEY,
+	user_id    INTEGER NOT NULL,
+	expires_at DATETIME NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 INSERT OR IGNORE INTO settings (key, value) VALUES ('admin_pin', '1234');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('site_pin', '0000');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('app_name', 'ChoreQuest');
@@ -383,3 +402,125 @@ func ResetExpiredChores() {
 		}
 	}
 }
+
+// User Management Functions
+
+// CreateUser creates a new user
+func CreateUser(name, pin, icon, color string) (int, error) {
+	result, err := DB.Exec(
+		`INSERT INTO users (name, pin, icon, color) VALUES (?, ?, ?, ?)`,
+		name, pin, icon, color,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("create user: %w", err)
+	}
+	id, err := result.LastInsertId()
+	return int(id), err
+}
+
+// GetUser retrieves a user by ID
+func GetUser(id int) (*models.User, error) {
+	user := &models.User{}
+	err := DB.QueryRow(
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE id = ?`,
+		id,
+	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get user: %w", err)
+	}
+	return user, nil
+}
+
+// GetUserByName retrieves a user by name
+func GetUserByName(name string) (*models.User, error) {
+	user := &models.User{}
+	err := DB.QueryRow(
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE name = ?`,
+		name,
+	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get user by name: %w", err)
+	}
+	return user, nil
+}
+
+// ListUsers retrieves all users
+func ListUsers() ([]models.User, error) {
+	rows, err := DB.Query(
+		`SELECT id, name, pin, icon, color, created_at FROM users ORDER BY name`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+
+	var users []models.User
+	for rows.Next() {
+		var user models.User
+		if err := rows.Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt); err != nil {
+			log.Printf("scan user: %v", err)
+			continue
+		}
+		users = append(users, user)
+	}
+	return users, nil
+}
+
+// UpdateUser updates a user's profile (not PIN)
+func UpdateUser(id int, name, icon, color string) error {
+	_, err := DB.Exec(
+		`UPDATE users SET name = ?, icon = ?, color = ? WHERE id = ?`,
+		name, icon, color, id,
+	)
+	return err
+}
+
+// DeleteUser deletes a user
+func DeleteUser(id int) error {
+	_, err := DB.Exec(`DELETE FROM users WHERE id = ?`, id)
+	return err
+}
+
+// VerifyUserPin verifies a user's PIN
+func VerifyUserPin(userID int, pin string) bool {
+	var stored string
+	err := DB.QueryRow(`SELECT pin FROM users WHERE id = ?`, userID).Scan(&stored)
+	if err != nil {
+		return false
+	}
+	return pin == stored
+}
+
+// CreateUserSession creates a user session
+func CreateUserSession(token string, userID int, expiresAt time.Time) error {
+	_, err := DB.Exec(
+		`INSERT INTO user_sessions (token, user_id, expires_at) VALUES (?, ?, ?)`,
+		token, userID, expiresAt,
+	)
+	return err
+}
+
+// DeleteUserSession deletes a user session
+func DeleteUserSession(token string) error {
+	_, err := DB.Exec(`DELETE FROM user_sessions WHERE token = ?`, token)
+	return err
+}
+
+// GetUserIDFromSession retrieves the user ID from a session token
+func GetUserIDFromSession(token string) (int, error) {
+	var userID int
+	var expiresAt time.Time
+	err := DB.QueryRow(
+		`SELECT user_id, expires_at FROM user_sessions WHERE token = ?`,
+		token,
+	).Scan(&userID, &expiresAt)
+	if err != nil {
+		return 0, fmt.Errorf("get user session: %w", err)
+	}
+	if time.Now().After(expiresAt) {
+		DB.Exec(`DELETE FROM user_sessions WHERE token = ?`, token)
+		return 0, fmt.Errorf("session expired")
+	}
+	return userID, nil
+}
+

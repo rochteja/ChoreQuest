@@ -75,6 +75,13 @@ func main() {
 	mux.HandleFunc("GET /api/site/check", handlers.SiteCheck)
 	mux.HandleFunc("POST /api/site/logout", handlers.SiteLogout)
 
+	// User auth (individual user login)
+	mux.HandleFunc("POST /api/users/login", handlers.UserLogin)
+	mux.HandleFunc("POST /api/users/logout", handlers.UserLogout)
+	mux.HandleFunc("GET /api/users/check", handlers.UserCheck)
+	mux.HandleFunc("GET /api/users/me", handlers.GetCurrentUser)
+	mux.HandleFunc("GET /api/users", handlers.ListUsers)
+
 	// Public API
 	mux.HandleFunc("POST /api/auth/login", handlers.Login)
 	mux.HandleFunc("POST /api/auth/logout", handlers.Logout)
@@ -122,6 +129,10 @@ func main() {
 	admin := middleware.RequireAdmin
 	mux.Handle("GET /api/admin/dashboard", admin(http.HandlerFunc(handlers.GetDashboard)))
 	mux.Handle("POST /api/admin/settings", admin(http.HandlerFunc(handlers.UpdateSettings)))
+
+	mux.Handle("POST /api/admin/users", admin(http.HandlerFunc(handlers.CreateUser)))
+	mux.Handle("PUT /api/admin/users/{id}", admin(http.HandlerFunc(handlers.UpdateUserAdmin)))
+	mux.Handle("DELETE /api/admin/users/{id}", admin(http.HandlerFunc(handlers.DeleteUserAdmin)))
 
 	mux.Handle("POST /api/admin/kids", admin(http.HandlerFunc(handlers.CreateKid)))
 	mux.Handle("PUT /api/admin/kids/{id}", admin(http.HandlerFunc(handlers.UpdateKid)))

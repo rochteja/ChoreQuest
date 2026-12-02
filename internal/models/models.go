@@ -2,6 +2,15 @@ package models
 
 import "time"
 
+type User struct {
+	ID        int       `json:"id"`
+	Name      string    `json:"name"`
+	Pin       string    `json:"-"`
+	Icon      string    `json:"icon"`
+	Color     string    `json:"color"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Kid struct {
 	ID        int       `json:"id"`
 	Name      string    `json:"name"`
@@ -10,6 +19,7 @@ type Kid struct {
 	Points    int       `json:"points"`
 	CreatedAt time.Time `json:"created_at"`
 }
+
 
 type Chore struct {
 	ID          int    `json:"id"`
