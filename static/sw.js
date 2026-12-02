@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chorequest-v18';
+const CACHE_NAME = 'chorequest-v21';
 const STATIC_ASSETS = [
   '/',
   '/static/css/app.css',
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   '/static/js/notes.js',
   '/static/js/calendar.js',
   '/static/js/admin.js',
+  '/static/js/admin-users.js',
   '/static/js/admin-shopping.js',
   '/static/icons/icon-192.png?v=2',
   '/static/icons/icon-512.png?v=2',

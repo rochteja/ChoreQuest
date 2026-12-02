@@ -174,6 +174,10 @@ img { max-width: 100%; }
   background-clip: text;
 }
 .header-title { font-size: 1rem; font-weight: 600; color: var(--text); flex: 1; }
+.header-identity { min-width: 0; }
+.header-identity > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.header-identity > [hidden] { display: none; }
+.header-user { color: var(--text2); font-size: .75rem; }
 .header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
 .main-content {
@@ -527,6 +531,7 @@ img { max-width: 100%; }
 .shopping-item-check.checked { background: var(--success); border-color: var(--success); color: white; }
 .shopping-item-check svg { width: 14px; height: 14px; }
 .shopping-item-name { flex: 1; font-size: 0.95rem; color: var(--text); }
+.item-creator { display: block; color: var(--text2); font-size: .75rem; overflow-wrap: anywhere; }
 .todo-priority-header {
   display: flex;
   align-items: center;

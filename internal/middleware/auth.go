@@ -109,25 +109,61 @@ func IsValidSiteSession(token string) bool {
 func RequireSitePin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		isSiteAuthRoute := path == "/api/site/login" || path == "/api/site/check" || path == "/api/site/logout"
+		isLoginRoute := path == "/api/login" || path == "/api/site/login"
+		isSiteLogout := r.Method == http.MethodPost && path == "/api/site/logout"
 		isApiRoute := strings.HasPrefix(path, "/api/")
 
-		// Static assets, the SPA shell, manifest, and service worker stay public —
-		// they hold no data. Only /api/* routes (other than the site-auth ones) are gated.
-		if isSiteAuthRoute || !isApiRoute {
+		// Allow logout to clear cookies even if the site session has expired.
+		if isLoginRoute || isSiteLogout || !isApiRoute {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		token := ""
+		// All other API routes require valid site_token (site access PIN)
+		siteToken := ""
 		if c, err := r.Cookie("site_token"); err == nil {
-			token = c.Value
+			siteToken = c.Value
 		}
 
-		if !IsValidSiteSession(token) {
+		if !IsValidSiteSession(siteToken) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
 			json.NewEncoder(w).Encode(map[string]string{"error": "site_locked"})
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+// User Session Management
+
+// IsValidUserSession checks if a user session is valid
+func IsValidUserSession(token string) bool {
+	_, err := db.GetUserIDFromSession(token)
+	return err == nil
+}
+
+// GetUserIDFromToken retrieves the user ID from a session token
+func GetUserIDFromToken(token string) (int, error) {
+	return db.GetUserIDFromSession(token)
+}
+
+// RequireUserAuth is middleware that requires user authentication
+func RequireUserAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := r.Header.Get("X-User-Token")
+
+		if token == "" {
+			if c, err := r.Cookie("user_token"); err == nil {
+				token = c.Value
+			}
+		}
+
+		if !IsValidUserSession(token) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
 			return
 		}
 

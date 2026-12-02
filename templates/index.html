@@ -68,7 +68,10 @@
 
   <!-- ===== HEADER ===== -->
   <header class="header" id="main-header">
-    <span class="header-logo" id="app-logo">ChoreQuest</span>
+    <div class="header-identity">
+      <span class="header-logo" id="app-logo">ChoreQuest</span>
+      <span class="header-user" id="current-user-name" hidden></span>
+    </div>
     <div class="header-actions">
       <button class="btn btn-ghost btn-icon" id="notification-toggle" onclick="togglePushNotifications()" title="Enable notifications" aria-label="Enable notifications" aria-pressed="false">🔕</button>
       <button class="btn btn-ghost btn-icon" onclick="openThemePicker()" title="Choose theme" aria-label="Choose theme" id="theme-toggle">
@@ -77,6 +80,11 @@
       <button class="btn btn-ghost btn-icon" id="admin-btn" onclick="enterAdmin()" title="Admin">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:20px;height:20px">
           <circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+        </svg>
+      </button>
+      <button class="btn btn-ghost btn-icon" onclick="signOutOfSite(this)" title="Sign out of ChoreQuest" aria-label="Sign out of ChoreQuest">
+        <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:20px;height:20px">
+          <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
         </svg>
       </button>
     </div>
@@ -269,6 +277,13 @@
       </button>
 
       <div class="admin-section-label">Manage</div>
+      <button class="admin-nav-item" data-page="users" onclick="showAdminPage('users')">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:18px;height:18px">
+          <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
+          <path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>
+        </svg>
+        Users
+      </button>
       <button class="admin-nav-item" data-page="kids" onclick="showAdminPage('kids')">
         <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" style="width:18px;height:18px">
           <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/>
@@ -341,6 +356,7 @@
     <!-- Admin Content -->
     <div class="admin-content">
       <div class="admin-page active" id="admin-page-dashboard"></div>
+      <div class="admin-page" id="admin-page-users"></div>
       <div class="admin-page" id="admin-page-kids"></div>
       <div class="admin-page" id="admin-page-chores"></div>
       <div class="admin-page" id="admin-page-rewards"></div>
@@ -410,6 +426,7 @@
 <script src="/static/js/notes.js"></script>
 <script src="/static/js/calendar.js"></script>
 <script src="/static/js/admin.js"></script>
+<script src="/static/js/admin-users.js"></script>
 <script src="/static/js/admin-shopping.js"></script>
 <script>
 // ===== SITE LOCK =====
@@ -418,6 +435,7 @@ let _siteLockBuffer = '';
 (async function siteGateCheck() {
   try {
     const res = await fetch('/api/site/check', { credentials: 'same-origin' });
+    if (!res.ok) return;
     const data = await res.json();
     if (data.authorized) {
       document.getElementById('site-lock-screen').style.display = 'none';
@@ -453,7 +471,19 @@ function updateSiteLockDisplay() {
   }
 }
 
+async function signOutOfSite(button) {
+  button.disabled = true;
+  try {
+    await api.post('/api/site/logout');
+    location.reload();
+  } catch (e) {
+    toast(`Could not sign out: ${escHtml(e.message)}`, 'error');
+    button.disabled = false;
+  }
+}
+
 async function submitSiteLockPin() {
+  let login;
   try {
     const res = await fetch('/api/site/login', {
       method: 'POST',
@@ -461,26 +491,41 @@ async function submitSiteLockPin() {
       credentials: 'same-origin',
       body: JSON.stringify({ pin: _siteLockBuffer }),
     });
-    if (!res.ok) throw new Error('bad pin');
-    document.getElementById('site-lock-screen').style.display = 'none';
-    startApp();
+    if (res.status === 401) throw new Error('Incorrect PIN');
+    if (!res.ok) throw new Error('Could not sign in. Try again.');
+    login = await res.json();
   } catch (e) {
-    document.getElementById('site-pin-error').textContent = 'Incorrect PIN';
+    document.getElementById('site-pin-error').textContent = e.message;
     _siteLockBuffer = '';
     updateSiteLockDisplay();
     const display = document.getElementById('site-pin-display');
     display.style.animation = 'none';
     display.offsetHeight;
     display.style.animation = 'shake .4s ease';
+    return;
   }
+  document.getElementById('site-lock-screen').style.display = 'none';
+  await startApp(login.admin_token, login.user ?? null);
+  if (state.adminToken) showAdminApp();
 }
 
 // ===== BOOTSTRAP =====
-async function startApp() {
+async function startApp(adminToken = null, user) {
   // Sessions are in-memory on the server and don't survive container restarts.
   // Always clear any stale cookie so we never send an invalid token.
-  document.cookie = 'admin_token=; path=/; max-age=0';
-  state.adminToken = null;
+  if (!adminToken) document.cookie = 'admin_token=; path=/; max-age=0';
+  state.adminToken = adminToken;
+  const userName = document.getElementById('current-user-name');
+  if (user === undefined) {
+    try {
+      user = (await api.get('/api/users/check')).user;
+    } catch (e) {
+      console.error('Could not load signed-in user:', e);
+      toast('Could not load signed-in user', 'error');
+    }
+  }
+  userName.textContent = user?.name ?? '';
+  userName.hidden = !user?.name;
 
   // Apply theme from localStorage immediately (no flicker)
   let savedTheme = null;
@@ -598,16 +643,6 @@ async function submitPin() {
   try {
     const res = await api.post('/api/auth/login', { pin: _pinBuffer });
     state.adminToken = res.token;
-    document.getElementById('pin-screen').style.display = 'none';
-    document.getElementById('main-app').style.display = 'none';
-    document.getElementById('main-header').style.display = 'none';
-    document.getElementById('admin-app').style.display = 'flex';
-    // Make sidebar toggle visible on mobile
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    if (window.innerWidth <= 768 && sidebarToggle) sidebarToggle.style.display = 'flex';
-    showAdminPage('dashboard');
-    // Sync theme icon
-    document.getElementById('admin-theme-icon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
   } catch (e) {
     document.getElementById('pin-error').textContent = 'Incorrect PIN';
     _pinBuffer = '';
@@ -617,7 +652,19 @@ async function submitPin() {
     display.style.animation = 'none';
     display.offsetHeight;
     display.style.animation = 'shake .4s ease';
+    return;
   }
+  showAdminApp();
+}
+
+function showAdminApp() {
+  document.getElementById('pin-screen').style.display = 'none';
+  document.getElementById('main-app').style.display = 'none';
+  document.getElementById('main-header').style.display = 'none';
+  document.getElementById('admin-app').style.display = 'flex';
+  handleResize();
+  showAdminPage('dashboard');
+  document.getElementById('admin-theme-icon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
 }
 
 async function adminLogout() {

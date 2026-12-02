@@ -44,6 +44,21 @@ func main() {
 		}
 	}()
 
+	log.Printf("ChoreQuest listening on :%s", port)
+
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           middleware.RequestLogger(middleware.RequireSitePin(newAppMux())),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
+		log.Fatalf("server: %v", err)
+	}
+}
+
+func newAppMux() *http.ServeMux {
 	mux := http.NewServeMux()
 
 	// Static files
@@ -70,14 +85,26 @@ func main() {
 	// SPA - all non-API routes serve index.html
 	mux.HandleFunc("GET /", serveIndex)
 
-	// Site access (gate for the whole app)
-	mux.HandleFunc("POST /api/site/login", handlers.SiteLogin)
+	// Unified login (admin or user PIN)
+	mux.HandleFunc("POST /api/login", handlers.UnifiedLogin)
+
+	// Site lock screen (frontend uses this for initial PIN entry)
+	mux.HandleFunc("POST /api/site/login", handlers.UnifiedLogin)
 	mux.HandleFunc("GET /api/site/check", handlers.SiteCheck)
 	mux.HandleFunc("POST /api/site/logout", handlers.SiteLogout)
 
-	// Public API
+	// User auth endpoints (kept for compatibility, but /api/login is primary)
+	mux.HandleFunc("POST /api/users/login", handlers.UserLogin)
+	mux.HandleFunc("POST /api/users/logout", handlers.UserLogout)
+	mux.HandleFunc("GET /api/users/check", handlers.UserCheck)
+	mux.HandleFunc("GET /api/users/me", handlers.GetCurrentUser)
+	mux.HandleFunc("GET /api/users", handlers.ListUsers)
+
+	// Admin login (kept for compatibility)
 	mux.HandleFunc("POST /api/auth/login", handlers.Login)
 	mux.HandleFunc("POST /api/auth/logout", handlers.Logout)
+
+	// Public API
 	mux.HandleFunc("GET /api/settings", handlers.GetSettings)
 	mux.HandleFunc("GET /api/push/public-key", handlers.PushPublicKey)
 	mux.HandleFunc("POST /api/push/subscribe", handlers.SubscribePush)
@@ -123,6 +150,10 @@ func main() {
 	mux.Handle("GET /api/admin/dashboard", admin(http.HandlerFunc(handlers.GetDashboard)))
 	mux.Handle("POST /api/admin/settings", admin(http.HandlerFunc(handlers.UpdateSettings)))
 
+	mux.Handle("POST /api/admin/users", admin(http.HandlerFunc(handlers.CreateUser)))
+	mux.Handle("PUT /api/admin/users/{id}", admin(http.HandlerFunc(handlers.UpdateUserAdmin)))
+	mux.Handle("DELETE /api/admin/users/{id}", admin(http.HandlerFunc(handlers.DeleteUserAdmin)))
+
 	mux.Handle("POST /api/admin/kids", admin(http.HandlerFunc(handlers.CreateKid)))
 	mux.Handle("PUT /api/admin/kids/{id}", admin(http.HandlerFunc(handlers.UpdateKid)))
 	mux.Handle("DELETE /api/admin/kids/{id}", admin(http.HandlerFunc(handlers.DeleteKid)))
@@ -149,21 +180,7 @@ func main() {
 	mux.Handle("POST /api/admin/query", admin(http.HandlerFunc(handlers.RunQuery)))
 	mux.Handle("GET /api/admin/backup", admin(http.HandlerFunc(handlers.BackupDatabase)))
 
-	log.Printf("ChoreQuest listening on :%s", port)
-
-	siteGated := middleware.RequireSitePin(mux)
-	logged := middleware.RequestLogger(siteGated)
-
-	server := &http.Server{
-		Addr:              ":" + port,
-		Handler:           logged,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatalf("server: %v", err)
-	}
+	return mux
 }
 
 func serveIndex(w http.ResponseWriter, r *http.Request) {

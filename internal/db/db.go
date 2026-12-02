@@ -1,10 +1,14 @@
 package db
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
+
+	"chorequest/internal/models"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -219,13 +223,54 @@ CREATE TABLE IF NOT EXISTS notes (
 	updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS users (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	name       TEXT NOT NULL UNIQUE,
+	pin        TEXT NOT NULL,
+	icon       TEXT NOT NULL DEFAULT 'user',
+	color      TEXT NOT NULL DEFAULT '#3b82f6',
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+	token      TEXT PRIMARY KEY,
+	user_id    INTEGER NOT NULL,
+	expires_at DATETIME NOT NULL,
+	created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 INSERT OR IGNORE INTO settings (key, value) VALUES ('admin_pin', '1234');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('site_pin', '0000');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('app_name', 'ChoreQuest');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('theme', 'light');
 `
-	_, err := DB.Exec(schema)
-	return err
+	if _, err := DB.Exec(schema); err != nil {
+		return err
+	}
+
+	tx, err := DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"shopping_items", "todos"} {
+		for _, column := range []struct{ name, definition string }{
+			{"created_by_user_id", "INTEGER"},
+			{"created_by_name", "TEXT NOT NULL DEFAULT ''"},
+		} {
+			var exists bool
+			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`, table, column.name).Scan(&exists); err != nil {
+				return fmt.Errorf("check %s.%s: %w", table, column.name, err)
+			}
+			if !exists {
+				if _, err := tx.Exec("ALTER TABLE " + table + " ADD COLUMN " + column.name + " " + column.definition); err != nil {
+					return fmt.Errorf("add %s.%s: %w", table, column.name, err)
+				}
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 // GetSetting returns a setting value.
@@ -382,4 +427,182 @@ func ResetExpiredChores() {
 			log.Printf("reset weekly chore %d: %v", c.id, err)
 		}
 	}
+}
+
+// User Management Functions
+
+var ErrUserPINInUse = errors.New("user PIN already in use")
+var ErrUserSessionExpired = errors.New("user session expired")
+
+// CreateUser creates a new user
+func CreateUser(name, pin, icon, color string) (int, error) {
+	result, err := DB.Exec(
+		`INSERT INTO users (name, pin, icon, color)
+		 SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE pin = ?)`,
+		name, pin, icon, color, pin,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("create user: %w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return 0, err
+	} else if n == 0 {
+		return 0, ErrUserPINInUse
+	}
+	id, err := result.LastInsertId()
+	return int(id), err
+}
+
+// GetUser retrieves a user by ID
+func GetUser(id int) (*models.User, error) {
+	user := &models.User{}
+	err := DB.QueryRow(
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE id = ?`,
+		id,
+	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get user: %w", err)
+	}
+	return user, nil
+}
+
+// GetUserByName retrieves a user by name
+func GetUserByName(name string) (*models.User, error) {
+	user := &models.User{}
+	err := DB.QueryRow(
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE name = ?`,
+		name,
+	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get user by name: %w", err)
+	}
+	return user, nil
+}
+
+// ListUsers retrieves all users
+func ListUsers() ([]models.User, error) {
+	rows, err := DB.Query(
+		`SELECT id, name, pin, icon, color, created_at FROM users ORDER BY name`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+
+	users := []models.User{}
+	for rows.Next() {
+		var user models.User
+		if err := rows.Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan user: %w", err)
+		}
+		users = append(users, user)
+	}
+	return users, rows.Err()
+}
+
+// UpdateUser preserves optional fields that are not supplied.
+func UpdateUser(id int, name string, pin, icon, color *string) error {
+	result, err := DB.Exec(
+		`UPDATE users SET name = ?, pin = COALESCE(?, pin), icon = COALESCE(?, icon), color = COALESCE(?, color)
+		 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE pin = ? AND id != ?)`,
+		name, pin, icon, color, id, pin, id,
+	)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		var exists bool
+		if err := DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return ErrUserPINInUse
+		}
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// DeleteUser deletes a user
+func DeleteUser(id int) error {
+	_, err := DB.Exec(`DELETE FROM users WHERE id = ?`, id)
+	return err
+}
+
+// VerifyUserPin verifies a user's PIN
+func VerifyUserPin(userID int, pin string) bool {
+	var stored string
+	err := DB.QueryRow(`SELECT pin FROM users WHERE id = ?`, userID).Scan(&stored)
+	if err != nil {
+		return false
+	}
+	return pin == stored
+}
+
+// GetUserByPin retrieves a user by their PIN
+func GetUserByPin(pin string) (*models.User, error) {
+	user := &models.User{}
+	err := DB.QueryRow(
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE pin = ?
+		 AND (SELECT COUNT(*) FROM users WHERE pin = ?) = 1`,
+		pin, pin,
+	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get user by pin: %w", err)
+	}
+	return user, nil
+}
+
+// CreateUserSession creates a user session
+func CreateUserSession(token string, userID int, expiresAt time.Time) error {
+	_, err := DB.Exec(
+		`INSERT INTO user_sessions (token, user_id, expires_at) VALUES (?, ?, ?)`,
+		token, userID, expiresAt,
+	)
+	return err
+}
+
+// DeleteUserSession deletes a user session
+func DeleteUserSession(token string) error {
+	_, err := DB.Exec(`DELETE FROM user_sessions WHERE token = ?`, token)
+	return err
+}
+
+// DeleteAccessSessions revokes the browser's site and user sessions together.
+func DeleteAccessSessions(ctx context.Context, siteToken, userToken string) error {
+	tx, err := DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM site_sessions WHERE token = ?`, siteToken); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_sessions WHERE token = ?`, userToken); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// GetUserIDFromSession retrieves the user ID from a session token
+func GetUserIDFromSession(token string) (int, error) {
+	var userID int
+	var expiresAt time.Time
+	err := DB.QueryRow(
+		`SELECT user_id, expires_at FROM user_sessions WHERE token = ?`,
+		token,
+	).Scan(&userID, &expiresAt)
+	if err != nil {
+		return 0, fmt.Errorf("get user session: %w", err)
+	}
+	if time.Now().After(expiresAt) {
+		if err := DeleteUserSession(token); err != nil {
+			return 0, fmt.Errorf("delete expired user session: %w", err)
+		}
+		return 0, ErrUserSessionExpired
+	}
+	return userID, nil
 }

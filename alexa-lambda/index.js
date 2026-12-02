@@ -2,18 +2,17 @@ const CHOREQUEST_URL = (process.env.CHOREQUEST_URL || "").replace(/\/$/, "");
 const CHOREQUEST_PIN = process.env.CHOREQUEST_PIN;
 const DEFAULT_LIST_ID = process.env.DEFAULT_LIST_ID;
 
-function getSessionCookie(response) {
+function getSessionCookies(response) {
   const setCookie = response.headers.get("set-cookie");
-  if (!setCookie) {
-    return null;
-  }
-
-  const siteCookie = setCookie
+  const cookies = (setCookie || "")
     .split(/,(?=\s*[^;,]+=)/)
-    .map((cookie) => cookie.trim())
-    .find((cookie) => cookie.startsWith("site_token="));
-
-  return siteCookie ? siteCookie.split(";")[0] : null;
+    .map((cookie) => cookie.trim().split(";")[0]);
+  const site = cookies.find((cookie) => /^site_token=.+/.test(cookie));
+  const user = cookies.find((cookie) => /^user_token=.+/.test(cookie));
+  if (!site || !user) {
+    throw new Error("ChoreQuest did not return both Alexa session cookies");
+  }
+  return `${site}; ${user}`;
 }
 
 async function login() {
@@ -37,12 +36,12 @@ async function login() {
     throw new Error(`ChoreQuest login failed with HTTP ${response.status}`);
   }
 
-  const cookie = getSessionCookie(response);
-  if (!cookie) {
-    throw new Error("ChoreQuest did not return a site_token cookie");
+  const session = await response.json();
+  if (session.type !== "user" || session.user?.name !== "Alexa") {
+    throw new Error('CHOREQUEST_PIN must be the PIN for the ChoreQuest user named "Alexa"');
   }
 
-  return cookie;
+  return getSessionCookies(response);
 }
 
 async function addItem(name, quantity) {

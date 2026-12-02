@@ -46,7 +46,7 @@ const api = {
       credentials: 'same-origin',
     };
     if (state.adminToken) opts.headers['X-Admin-Token'] = state.adminToken;
-    if (method === 'POST' && path.startsWith('/api/shopping/lists/') && path.endsWith('/items')) {
+    if (method === 'POST' && (path === '/api/todos' || /^\/api\/shopping\/lists\/[^/]+\/items$/.test(path))) {
       const deviceID = localStorage.getItem('cq-push-device');
       if (deviceID) opts.headers['X-Push-Device'] = deviceID;
     }
@@ -308,6 +308,7 @@ function showAdminPage(page) {
 
   const loaders = {
     dashboard: loadAdminDashboard,
+    users: loadAdminUsers,
     kids: loadAdminKids,
     chores: loadAdminChores,
     rewards: loadAdminRewards,
@@ -390,6 +391,10 @@ function svgIcon(name, cls = '') {
 // ===== Helpers =====
 function escHtml(str) {
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderItemCreator(item) {
+  return item.created_by_name ? `<span class="item-creator">Added by ${escHtml(item.created_by_name)}</span>` : '';
 }
 
 function resetDeleteConfirmation(btn) {

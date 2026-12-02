@@ -127,10 +127,31 @@ func SiteCheck(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/site/logout
 func SiteLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie("site_token"); err == nil {
-		middleware.DeleteSiteSession(c.Value)
+	cookieToken := func(name string) string {
+		if c, err := r.Cookie(name); err == nil {
+			return c.Value
+		}
+		return ""
 	}
-	http.SetCookie(w, &http.Cookie{Name: "site_token", Value: "", Path: "/", MaxAge: -1})
+	siteToken, userToken := cookieToken("site_token"), cookieToken("user_token")
+	if siteToken != "" || userToken != "" {
+		if err := db.DeleteAccessSessions(r.Context(), siteToken, userToken); err != nil {
+			log.Printf("site logout failed: %v", err)
+			jsonErr(w, 500, "could not sign out")
+			return
+		}
+	}
+	middleware.DeleteSession(cookieToken("admin_token"))
+	middleware.DeleteSession(r.Header.Get("X-Admin-Token"))
+	for _, name := range []string{"site_token", "user_token", "admin_token"} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Path:     "/",
+			HttpOnly: name != "admin_token",
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   -1,
+		})
+	}
 	jsonOK(w, map[string]string{"ok": "true"})
 }
 

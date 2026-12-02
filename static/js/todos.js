@@ -105,7 +105,7 @@ function renderTodoRow(item) {
       <div class="shopping-item-check${item.checked?' checked':''}" onclick="toggleTodo(${item.id},${!item.checked})">
         ${item.checked ? svgIcon('check') : ''}
       </div>
-      <span class="shopping-item-name">${escHtml(item.text)}</span>
+      <span class="shopping-item-name">${escHtml(item.text)}${renderItemCreator(item)}</span>
       <button class="todo-due-badge${due?' '+due.cls:''}" onclick="openTodoDueModal(${item.id})" title="Set due date / repeat">
         ${due ? due.label : '📅'}${recurLabel}
       </button>
