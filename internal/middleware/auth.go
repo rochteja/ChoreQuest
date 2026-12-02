@@ -109,7 +109,7 @@ func IsValidSiteSession(token string) bool {
 func RequireSitePin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		isLoginRoute := path == "/api/login"
+		isLoginRoute := path == "/api/login" || path == "/api/site/login"
 		isApiRoute := strings.HasPrefix(path, "/api/")
 
 		// Login endpoint and static assets are always public
