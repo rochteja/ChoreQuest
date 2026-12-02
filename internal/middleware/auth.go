@@ -119,7 +119,19 @@ func RequireSitePin(next http.Handler) http.Handler {
 			return
 		}
 
-		// All other API routes require either admin or user auth
+		// Check site access first (0000 PIN creates site_token)
+		siteToken := ""
+		if c, err := r.Cookie("site_token"); err == nil {
+			siteToken = c.Value
+		}
+		if !IsValidSiteSession(siteToken) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]string{"error": "site_locked"})
+			return
+		}
+
+		// Site access validated, now check user/admin auth for data access
 		adminToken := r.Header.Get("X-Admin-Token")
 		if adminToken == "" {
 			if c, err := r.Cookie("admin_token"); err == nil {

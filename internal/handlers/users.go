@@ -30,6 +30,37 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check if it's the site access PIN (0000)
+	if body.Pin == "0000" {
+		// Site access - create site session
+		siteToken := randToken()
+		if siteToken == "" {
+			jsonErr(w, 500, "could not create session")
+			return
+		}
+		expiresAt := time.Now().Add(30 * 24 * time.Hour)
+		if err := middleware.CreateSiteSession(siteToken, expiresAt); err != nil {
+			log.Printf("site session create failed: %v", err)
+			jsonErr(w, 500, "could not create session")
+			return
+		}
+		log.Printf("site access granted token=%s", siteToken[:8])
+		http.SetCookie(w, &http.Cookie{
+			Name:     "site_token",
+			Value:    siteToken,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Expires:  expiresAt,
+			MaxAge:   30 * 24 * 60 * 60,
+		})
+		jsonOK(w, map[string]interface{}{
+			"token": siteToken,
+			"type":  "site",
+		})
+		return
+	}
+
 	// Check if it's the admin PIN (1234)
 	if body.Pin == "1234" {
 		// Admin login
