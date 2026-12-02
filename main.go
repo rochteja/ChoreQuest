@@ -73,6 +73,9 @@ func main() {
 	// Unified login (admin or user PIN)
 	mux.HandleFunc("POST /api/login", handlers.UnifiedLogin)
 
+	// Site lock screen (frontend uses this for initial PIN entry)
+	mux.HandleFunc("POST /api/site/login", handlers.UnifiedLogin)
+
 	// User auth endpoints (kept for compatibility, but /api/login is primary)
 	mux.HandleFunc("POST /api/users/login", handlers.UserLogin)
 	mux.HandleFunc("POST /api/users/logout", handlers.UserLogout)
