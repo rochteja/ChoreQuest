@@ -87,6 +87,25 @@ func TestManageUsersAndSignIn(t *testing.T) {
 		t.Fatal("user PIN did not identify the edited profile")
 	}
 
+	if _, err := db.DB.Exec(`INSERT INTO shopping_lists(id,name) VALUES (1,'General');
+		INSERT INTO push_subscriptions(device_id,endpoint,auth,p256dh,subject)
+		VALUES ('test-device','https://example.test/push','test','test','https://example.test');`); err != nil {
+		t.Fatal(err)
+	}
+	request(user, "POST", "/api/shopping/lists/1/items", `{"name":"Milk","created_by_name":"Fake"}`, 200)
+	request(user, "POST", "/api/todos", `{"text":"Buy bread","created_by_name":"Fake"}`, 200)
+	for _, path := range []string{"/api/shopping/lists/1/items", "/api/todos"} {
+		if body := request(user, "GET", path, "", 200); !strings.Contains(body, `"created_by_name":"Sam's profile"`) || !strings.Contains(body, `"created_by_user_id":1`) {
+			t.Fatalf("%s did not persist the signed-in creator", path)
+		}
+	}
+	for _, want := range []string{"Sam's profile added Milk to General", "Sam's profile added Buy bread to To-Do"} {
+		var count int
+		if err := db.DB.QueryRow(`SELECT COUNT(*) FROM push_deliveries WHERE body=?`, want).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("expected one notification with body %q, got %d (%v)", want, count, err)
+		}
+	}
+
 	request(user, "POST", "/api/auth/login", `{"pin":"1234"}`, 200)
 	origin, err := url.Parse(server.URL)
 	if err != nil {

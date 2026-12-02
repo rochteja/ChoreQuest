@@ -214,9 +214,7 @@ func UserLogout(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]string{"ok": "true"})
 }
 
-// GET /api/users/check
-// Check current user session
-func UserCheck(w http.ResponseWriter, r *http.Request) {
+func requestUser(r *http.Request) (*models.User, error) {
 	token := r.Header.Get("X-User-Token")
 	if token == "" {
 		if c, err := r.Cookie("user_token"); err == nil {
@@ -225,18 +223,42 @@ func UserCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if token == "" {
-		jsonOK(w, map[string]interface{}{"authorized": false})
-		return
+		return nil, nil
 	}
 
 	userID, err := middleware.GetUserIDFromToken(token)
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, db.ErrUserSessionExpired) {
+		return nil, nil
+	}
 	if err != nil {
-		jsonOK(w, map[string]interface{}{"authorized": false})
+		return nil, err
+	}
+	return db.GetUser(userID)
+}
+
+func creationAuthor(w http.ResponseWriter, r *http.Request) (models.ItemCreator, bool) {
+	user, err := requestUser(r)
+	if err != nil {
+		log.Printf("resolve item creator: %v", err)
+		jsonErr(w, 500, "could not identify item creator")
+		return models.ItemCreator{}, false
+	}
+	if user == nil {
+		return models.ItemCreator{}, true
+	}
+	return models.ItemCreator{CreatedByUserID: &user.ID, CreatedByName: user.Name}, true
+}
+
+// GET /api/users/check
+// Check current user session
+func UserCheck(w http.ResponseWriter, r *http.Request) {
+	user, err := requestUser(r)
+	if err != nil {
+		log.Printf("check current user: %v", err)
+		jsonErr(w, 500, "could not fetch user")
 		return
 	}
-
-	user, err := db.GetUser(userID)
-	if err != nil {
+	if user == nil {
 		jsonOK(w, map[string]interface{}{"authorized": false})
 		return
 	}

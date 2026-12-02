@@ -39,9 +39,15 @@ Once users are created, they can log in at the site lock screen by entering thei
 1. App shows "Enter Access PIN" screen
 2. User enters their 4-digit PIN
 3. User gains access and is identified as that user
-4. The app can look up the signed-in user. Task assignment and notification attribution are separate features.
+4. The app displays the signed-in user's name in the header. New shopping items and to-dos show **Added by** with the creator's name, and addition notifications identify the creator when known. Existing items and unnamed sessions do not get attribution.
 
 To switch users on the same device, select **Sign out of ChoreQuest** (the door-and-arrow button in the main header), then enter the other user's PIN. From Admin, choose **Back to App** to reach the main header.
+
+### Alexa shopping additions
+
+1. In **Admin → Users**, create a user named exactly `Alexa` with its own four-digit PIN.
+2. Set the Alexa Lambda's `CHOREQUEST_PIN` to that user's PIN, not the shared site PIN or admin PIN.
+3. Deploy the updated Lambda package. Shopping items added through the skill and their push notifications will show `Alexa` as the creator.
 
 ## Technical Details
 

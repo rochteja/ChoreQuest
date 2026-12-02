@@ -165,7 +165,7 @@ function renderShoppingItemRow(item, cats) {
         ${item.checked ? svgIcon('check') : ''}
       </div>
       <div class="shopping-item-details">
-        <span class="shopping-item-name">${escHtml(item.name)}</span>
+        <span class="shopping-item-name">${escHtml(item.name)}${renderItemCreator(item)}</span>
         ${item.category ? `<span class="shopping-item-cat" style="${catObj?`background:${catObj.color}22;color:${catObj.color}`:''}">${escHtml(item.category)}</span>` : ''}
       </div>
       <div class="shopping-item-actions">
@@ -423,7 +423,7 @@ function renderShopModeItem(item) {
       <div class="shop-mode-check">
         ${svgIcon('check')}
       </div>
-      <span style="flex:1">${escHtml(item.name)}</span>
+      <span style="flex:1">${escHtml(item.name)}${renderItemCreator(item)}</span>
       ${item.quantity && item.quantity !== '1' ? `<span style="color:var(--text3);font-size:.9rem">${escHtml(item.quantity)}</span>` : ''}
     </div>`;
 }

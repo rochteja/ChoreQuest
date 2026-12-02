@@ -20,7 +20,6 @@ type Kid struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-
 type Chore struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
@@ -86,7 +85,13 @@ type ShoppingList struct {
 	Color string `json:"color"`
 }
 
+type ItemCreator struct {
+	CreatedByUserID *int   `json:"created_by_user_id,omitempty"`
+	CreatedByName   string `json:"created_by_name,omitempty"`
+}
+
 type ShoppingItem struct {
+	ItemCreator
 	ID       int    `json:"id"`
 	ListID   int    `json:"list_id"`
 	Name     string `json:"name"`
@@ -104,6 +109,7 @@ type ShoppingCategory struct {
 }
 
 type Todo struct {
+	ItemCreator
 	ID         int       `json:"id"`
 	Text       string    `json:"text"`
 	Priority   int       `json:"priority"`

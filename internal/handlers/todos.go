@@ -3,8 +3,11 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"chorequest/internal/db"
 	"chorequest/internal/models"
@@ -13,7 +16,7 @@ import (
 // GET /api/todos
 func GetTodos(w http.ResponseWriter, r *http.Request) {
 	db.ResetExpiredTodos()
-	rows, err := db.DB.Query(`SELECT id,text,priority,checked,due_date,recurrence,recur_day,created_at FROM todos ORDER BY checked,priority,created_at`)
+	rows, err := db.DB.Query(`SELECT id,text,priority,checked,due_date,recurrence,recur_day,created_at,created_by_user_id,created_by_name FROM todos ORDER BY checked,priority,created_at`)
 	if err != nil {
 		jsonErr(w, 500, err.Error())
 		return
@@ -25,7 +28,10 @@ func GetTodos(w http.ResponseWriter, r *http.Request) {
 		var checked int
 		var dueDate sql.NullString
 		var recurDay sql.NullInt64
-		rows.Scan(&t.ID, &t.Text, &t.Priority, &checked, &dueDate, &t.Recurrence, &recurDay, &t.CreatedAt)
+		if err := rows.Scan(&t.ID, &t.Text, &t.Priority, &checked, &dueDate, &t.Recurrence, &recurDay, &t.CreatedAt, &t.CreatedByUserID, &t.CreatedByName); err != nil {
+			jsonErr(w, 500, err.Error())
+			return
+		}
 		t.Checked = checked == 1
 		if dueDate.Valid {
 			t.DueDate = &dueDate.String
@@ -35,6 +41,10 @@ func GetTodos(w http.ResponseWriter, r *http.Request) {
 			t.RecurDay = &v
 		}
 		todos = append(todos, t)
+	}
+	if err := rows.Err(); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
 	}
 	jsonOK(w, todos)
 }
@@ -52,13 +62,41 @@ func AddTodo(w http.ResponseWriter, r *http.Request) {
 	if t.Recurrence == "" {
 		t.Recurrence = "none"
 	}
-	res, err := db.DB.Exec(`INSERT INTO todos (text,priority,due_date,recurrence,recur_day) VALUES (?,?,?,?,?)`,
-		t.Text, t.Priority, t.DueDate, t.Recurrence, t.RecurDay)
+	author, ok := creationAuthor(w, r)
+	if !ok {
+		return
+	}
+	t.ItemCreator = author
+	tx, err := db.DB.Begin()
 	if err != nil {
 		jsonErr(w, 500, err.Error())
 		return
 	}
-	id, _ := res.LastInsertId()
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO todos (text,priority,due_date,recurrence,recur_day,created_by_user_id,created_by_name) VALUES (?,?,?,?,?,?,?)`,
+		t.Text, t.Priority, t.DueDate, t.Recurrence, t.RecurDay, t.CreatedByUserID, t.CreatedByName)
+	if err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
+	message := pushMessage{
+		key: fmt.Sprintf("todo-added:%d", id), kind: "todo_added", entityID: int(id),
+		title: "New to-do", body: addedItemPushBody(t.CreatedByName, t.Text, "To-Do"), page: "todo",
+	}
+	if err := enqueuePush(tx, message, r.Header.Get("X-Push-Device"), time.Now()); err != nil {
+		log.Printf("queue to-do notification: %v", err)
+		jsonErr(w, 500, "could not queue to-do notification")
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
+	}
 	t.ID = int(id)
 	jsonOK(w, t)
 }
@@ -88,6 +126,7 @@ func UpdateTodo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.ID = id
+	t.ItemCreator = models.ItemCreator{}
 	jsonOK(w, t)
 }
 

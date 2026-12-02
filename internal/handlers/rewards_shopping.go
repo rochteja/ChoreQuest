@@ -331,18 +331,26 @@ func DeleteShoppingList(w http.ResponseWriter, r *http.Request) {
 // GET /api/shopping/lists/{id}/items
 func GetShoppingItems(w http.ResponseWriter, r *http.Request) {
 	listID, _ := strconv.Atoi(r.PathValue("id"))
-	rows, err := db.DB.Query(`SELECT id,list_id,name,category,quantity,checked FROM shopping_items WHERE list_id=? ORDER BY category,name`, listID)
+	rows, err := db.DB.Query(`SELECT id,list_id,name,category,quantity,checked,created_by_user_id,created_by_name FROM shopping_items WHERE list_id=? ORDER BY category,name`, listID)
 	if err != nil {
 		jsonErr(w, 500, err.Error())
 		return
 	}
 	items := []models.ShoppingItem{}
+	defer rows.Close()
 	for rows.Next() {
 		var si models.ShoppingItem
 		var checked int
-		rows.Scan(&si.ID, &si.ListID, &si.Name, &si.Category, &si.Quantity, &checked)
+		if err := rows.Scan(&si.ID, &si.ListID, &si.Name, &si.Category, &si.Quantity, &checked, &si.CreatedByUserID, &si.CreatedByName); err != nil {
+			jsonErr(w, 500, err.Error())
+			return
+		}
 		si.Checked = checked == 1
 		items = append(items, si)
+	}
+	if err := rows.Err(); err != nil {
+		jsonErr(w, 500, err.Error())
+		return
 	}
 	rows.Close()
 
@@ -371,14 +379,19 @@ func AddShoppingItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	si.ListID = listID
+	author, ok := creationAuthor(w, r)
+	if !ok {
+		return
+	}
+	si.ItemCreator = author
 	tx, err := db.DB.Begin()
 	if err != nil {
 		jsonErr(w, 500, err.Error())
 		return
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`INSERT INTO shopping_items (list_id,name,category,quantity) VALUES (?,?,?,?)`,
-		listID, si.Name, si.Category, si.Quantity)
+	res, err := tx.Exec(`INSERT INTO shopping_items (list_id,name,category,quantity,created_by_user_id,created_by_name) VALUES (?,?,?,?,?,?)`,
+		listID, si.Name, si.Category, si.Quantity, si.CreatedByUserID, si.CreatedByName)
 	if err != nil {
 		jsonErr(w, 500, err.Error())
 		return
@@ -395,7 +408,7 @@ func AddShoppingItem(w http.ResponseWriter, r *http.Request) {
 	}
 	message := pushMessage{
 		key: fmt.Sprintf("shopping:%d", id), kind: "shopping", entityID: int(id),
-		title: "Shopping list updated", body: si.Name + " added to " + listName, page: "shopping",
+		title: "Shopping list updated", body: addedItemPushBody(si.CreatedByName, si.Name, listName), page: "shopping",
 	}
 	if err := enqueuePush(tx, message, r.Header.Get("X-Push-Device"), time.Now()); err != nil {
 		log.Printf("queue shopping notification: %v", err)
@@ -429,6 +442,7 @@ func UpdateShoppingItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	si.ID = id
+	si.ItemCreator = models.ItemCreator{}
 	jsonOK(w, si)
 }
 

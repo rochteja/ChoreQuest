@@ -245,8 +245,32 @@ INSERT OR IGNORE INTO settings (key, value) VALUES ('site_pin', '0000');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('app_name', 'ChoreQuest');
 INSERT OR IGNORE INTO settings (key, value) VALUES ('theme', 'light');
 `
-	_, err := DB.Exec(schema)
-	return err
+	if _, err := DB.Exec(schema); err != nil {
+		return err
+	}
+
+	tx, err := DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, table := range []string{"shopping_items", "todos"} {
+		for _, column := range []struct{ name, definition string }{
+			{"created_by_user_id", "INTEGER"},
+			{"created_by_name", "TEXT NOT NULL DEFAULT ''"},
+		} {
+			var exists bool
+			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`, table, column.name).Scan(&exists); err != nil {
+				return fmt.Errorf("check %s.%s: %w", table, column.name, err)
+			}
+			if !exists {
+				if _, err := tx.Exec("ALTER TABLE " + table + " ADD COLUMN " + column.name + " " + column.definition); err != nil {
+					return fmt.Errorf("add %s.%s: %w", table, column.name, err)
+				}
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 // GetSetting returns a setting value.
@@ -408,6 +432,7 @@ func ResetExpiredChores() {
 // User Management Functions
 
 var ErrUserPINInUse = errors.New("user PIN already in use")
+var ErrUserSessionExpired = errors.New("user session expired")
 
 // CreateUser creates a new user
 func CreateUser(name, pin, icon, color string) (int, error) {
@@ -574,8 +599,10 @@ func GetUserIDFromSession(token string) (int, error) {
 		return 0, fmt.Errorf("get user session: %w", err)
 	}
 	if time.Now().After(expiresAt) {
-		DB.Exec(`DELETE FROM user_sessions WHERE token = ?`, token)
-		return 0, fmt.Errorf("session expired")
+		if err := DeleteUserSession(token); err != nil {
+			return 0, fmt.Errorf("delete expired user session: %w", err)
+		}
+		return 0, ErrUserSessionExpired
 	}
 	return userID, nil
 }

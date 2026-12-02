@@ -68,7 +68,10 @@
 
   <!-- ===== HEADER ===== -->
   <header class="header" id="main-header">
-    <span class="header-logo" id="app-logo">ChoreQuest</span>
+    <div class="header-identity">
+      <span class="header-logo" id="app-logo">ChoreQuest</span>
+      <span class="header-user" id="current-user-name" hidden></span>
+    </div>
     <div class="header-actions">
       <button class="btn btn-ghost btn-icon" id="notification-toggle" onclick="togglePushNotifications()" title="Enable notifications" aria-label="Enable notifications" aria-pressed="false">🔕</button>
       <button class="btn btn-ghost btn-icon" onclick="openThemePicker()" title="Choose theme" aria-label="Choose theme" id="theme-toggle">
@@ -502,16 +505,27 @@ async function submitSiteLockPin() {
     return;
   }
   document.getElementById('site-lock-screen').style.display = 'none';
-  await startApp(login.admin_token);
+  await startApp(login.admin_token, login.user ?? null);
   if (state.adminToken) showAdminApp();
 }
 
 // ===== BOOTSTRAP =====
-async function startApp(adminToken = null) {
+async function startApp(adminToken = null, user) {
   // Sessions are in-memory on the server and don't survive container restarts.
   // Always clear any stale cookie so we never send an invalid token.
   if (!adminToken) document.cookie = 'admin_token=; path=/; max-age=0';
   state.adminToken = adminToken;
+  const userName = document.getElementById('current-user-name');
+  if (user === undefined) {
+    try {
+      user = (await api.get('/api/users/check')).user;
+    } catch (e) {
+      console.error('Could not load signed-in user:', e);
+      toast('Could not load signed-in user', 'error');
+    }
+  }
+  userName.textContent = user?.name ?? '';
+  userName.hidden = !user?.name;
 
   // Apply theme from localStorage immediately (no flicker)
   let savedTheme = null;

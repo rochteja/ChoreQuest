@@ -148,6 +148,13 @@ func pushBody(body string) string {
 	return body
 }
 
+func addedItemPushBody(creator, item, list string) string {
+	if creator == "" {
+		return item + " added to " + list
+	}
+	return creator + " added " + item + " to " + list
+}
+
 func enqueuePush(tx *sql.Tx, message pushMessage, exceptDevice string, now time.Time) error {
 	message.body = pushBody(message.body)
 	_, err := tx.Exec(`INSERT OR IGNORE INTO push_deliveries
