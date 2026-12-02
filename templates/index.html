@@ -427,6 +427,7 @@ let _siteLockBuffer = '';
 (async function siteGateCheck() {
   try {
     const res = await fetch('/api/site/check', { credentials: 'same-origin' });
+    if (!res.ok) return;
     const data = await res.json();
     if (data.authorized) {
       document.getElementById('site-lock-screen').style.display = 'none';
@@ -463,6 +464,7 @@ function updateSiteLockDisplay() {
 }
 
 async function submitSiteLockPin() {
+  let login;
   try {
     const res = await fetch('/api/site/login', {
       method: 'POST',
@@ -470,26 +472,30 @@ async function submitSiteLockPin() {
       credentials: 'same-origin',
       body: JSON.stringify({ pin: _siteLockBuffer }),
     });
-    if (!res.ok) throw new Error('bad pin');
-    document.getElementById('site-lock-screen').style.display = 'none';
-    startApp();
+    if (res.status === 401) throw new Error('Incorrect PIN');
+    if (!res.ok) throw new Error('Could not sign in. Try again.');
+    login = await res.json();
   } catch (e) {
-    document.getElementById('site-pin-error').textContent = 'Incorrect PIN';
+    document.getElementById('site-pin-error').textContent = e.message;
     _siteLockBuffer = '';
     updateSiteLockDisplay();
     const display = document.getElementById('site-pin-display');
     display.style.animation = 'none';
     display.offsetHeight;
     display.style.animation = 'shake .4s ease';
+    return;
   }
+  document.getElementById('site-lock-screen').style.display = 'none';
+  await startApp(login.admin_token);
+  if (state.adminToken) showAdminApp();
 }
 
 // ===== BOOTSTRAP =====
-async function startApp() {
+async function startApp(adminToken = null) {
   // Sessions are in-memory on the server and don't survive container restarts.
   // Always clear any stale cookie so we never send an invalid token.
-  document.cookie = 'admin_token=; path=/; max-age=0';
-  state.adminToken = null;
+  if (!adminToken) document.cookie = 'admin_token=; path=/; max-age=0';
+  state.adminToken = adminToken;
 
   // Apply theme from localStorage immediately (no flicker)
   let savedTheme = null;
@@ -607,16 +613,6 @@ async function submitPin() {
   try {
     const res = await api.post('/api/auth/login', { pin: _pinBuffer });
     state.adminToken = res.token;
-    document.getElementById('pin-screen').style.display = 'none';
-    document.getElementById('main-app').style.display = 'none';
-    document.getElementById('main-header').style.display = 'none';
-    document.getElementById('admin-app').style.display = 'flex';
-    // Make sidebar toggle visible on mobile
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    if (window.innerWidth <= 768 && sidebarToggle) sidebarToggle.style.display = 'flex';
-    showAdminPage('dashboard');
-    // Sync theme icon
-    document.getElementById('admin-theme-icon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
   } catch (e) {
     document.getElementById('pin-error').textContent = 'Incorrect PIN';
     _pinBuffer = '';
@@ -626,7 +622,19 @@ async function submitPin() {
     display.style.animation = 'none';
     display.offsetHeight;
     display.style.animation = 'shake .4s ease';
+    return;
   }
+  showAdminApp();
+}
+
+function showAdminApp() {
+  document.getElementById('pin-screen').style.display = 'none';
+  document.getElementById('main-app').style.display = 'none';
+  document.getElementById('main-header').style.display = 'none';
+  document.getElementById('admin-app').style.display = 'flex';
+  handleResize();
+  showAdminPage('dashboard');
+  document.getElementById('admin-theme-icon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
 }
 
 async function adminLogout() {

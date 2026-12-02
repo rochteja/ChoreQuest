@@ -19,8 +19,8 @@ curl -X POST "$BASE_URL/api/site/login" \
   -d '{"pin":"1234"}' \
   -v 2>&1 | grep -E "(< HTTP|site_token|admin_token|type)"
 
-# Test 3: Invalid PIN (should still grant site access)
-echo -e "\n--- Test 3: Invalid PIN (should grant guest access) ---"
+# Test 3: Invalid PIN (should be rejected)
+echo -e "\n--- Test 3: Invalid PIN (should return 401) ---"
 curl -X POST "$BASE_URL/api/site/login" \
   -H "Content-Type: application/json" \
   -d '{"pin":"9999"}' \

@@ -11,22 +11,21 @@ Added a complete user management page to the admin section. Admins (PIN 1234) ca
 
 ### Admin Access
 1. Log in with PIN `1234` (admin PIN)
-2. Click "⚙️ Settings" to access admin section
-3. Click "Users" in the left navigation
+2. Click **Users** under **Manage** in the admin sidebar.
+
+If you are already signed in with the site PIN or a user PIN, open **Admin** and enter the admin PIN.
 
 ### User Management
 
 #### Create a User
 1. Click "Add User" button
-2. Enter user name in the prompt
-3. Enter a 4-digit PIN for the user
-4. User is created and appears in the list
+2. Enter a name and a four-digit access PIN, then click **Save**.
+3. Use a unique PIN that is different from the site and admin PINs.
 
 #### Edit a User
 1. Click the ✏️ pencil icon on any user row
-2. Update the user name in the first prompt
-3. Update the 4-digit PIN in the second prompt
-4. Changes are saved
+2. Update the name, enter a replacement PIN if needed, and click **Save**.
+3. Existing PINs are not displayed. Leave the PIN field blank to keep it unchanged.
 
 #### Delete a User
 1. Click the 🗑️ trash icon on any user row
@@ -40,8 +39,7 @@ Once users are created, they can log in at the site lock screen by entering thei
 1. App shows "Enter Access PIN" screen
 2. User enters their 4-digit PIN
 3. User gains access and is identified as that user
-4. User can be assigned to todos, chores, etc.
-5. Push notifications can attribute actions to that user
+4. The app can look up the signed-in user. Task assignment and notification attribution are separate features.
 
 ## Technical Details
 
@@ -56,8 +54,8 @@ Once users are created, they can log in at the site lock screen by entering thei
 ```sql
 CREATE TABLE users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  pin TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL UNIQUE,
+  pin TEXT NOT NULL,
   icon TEXT,
   color TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -65,7 +63,7 @@ CREATE TABLE users (
 ```
 
 ### User Identification
-- Each user has a unique PIN (1-9999)
+- New or updated user PINs are checked for duplicates.
 - PIN is used as the site access PIN for that user
 - When a user logs in with their PIN, the app identifies them
 - Their ID can be used for assignment, notifications, etc.
@@ -77,6 +75,8 @@ CREATE TABLE users (
 | `0000` | Site access | Guest access (not identified as specific user) |
 | `1234` | Admin panel + Site access | Full admin capabilities |
 | User PIN (e.g., `5678`) | Site access + User identification | That specific user logs in |
+
+These are the initial site and admin PINs; configured replacements take precedence. Unrecognized PINs do not unlock the app.
 
 ## Files Modified
 - `templates/index.html` - Added Users nav button and page container

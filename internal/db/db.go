@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -405,14 +406,22 @@ func ResetExpiredChores() {
 
 // User Management Functions
 
+var ErrUserPINInUse = errors.New("user PIN already in use")
+
 // CreateUser creates a new user
 func CreateUser(name, pin, icon, color string) (int, error) {
 	result, err := DB.Exec(
-		`INSERT INTO users (name, pin, icon, color) VALUES (?, ?, ?, ?)`,
-		name, pin, icon, color,
+		`INSERT INTO users (name, pin, icon, color)
+		 SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users WHERE pin = ?)`,
+		name, pin, icon, color, pin,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("create user: %w", err)
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return 0, err
+	} else if n == 0 {
+		return 0, ErrUserPINInUse
 	}
 	id, err := result.LastInsertId()
 	return int(id), err
@@ -454,25 +463,40 @@ func ListUsers() ([]models.User, error) {
 	}
 	defer rows.Close()
 
-	var users []models.User
+	users := []models.User{}
 	for rows.Next() {
 		var user models.User
 		if err := rows.Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt); err != nil {
-			log.Printf("scan user: %v", err)
-			continue
+			return nil, fmt.Errorf("scan user: %w", err)
 		}
 		users = append(users, user)
 	}
-	return users, nil
+	return users, rows.Err()
 }
 
-// UpdateUser updates a user's profile (not PIN)
-func UpdateUser(id int, name, icon, color string) error {
-	_, err := DB.Exec(
-		`UPDATE users SET name = ?, icon = ?, color = ? WHERE id = ?`,
-		name, icon, color, id,
+// UpdateUser preserves optional fields that are not supplied.
+func UpdateUser(id int, name string, pin, icon, color *string) error {
+	result, err := DB.Exec(
+		`UPDATE users SET name = ?, pin = COALESCE(?, pin), icon = COALESCE(?, icon), color = COALESCE(?, color)
+		 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM users WHERE pin = ? AND id != ?)`,
+		name, pin, icon, color, id, pin, id,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		var exists bool
+		if err := DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			return ErrUserPINInUse
+		}
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // DeleteUser deletes a user
@@ -495,8 +519,9 @@ func VerifyUserPin(userID int, pin string) bool {
 func GetUserByPin(pin string) (*models.User, error) {
 	user := &models.User{}
 	err := DB.QueryRow(
-		`SELECT id, name, pin, icon, color, created_at FROM users WHERE pin = ?`,
-		pin,
+		`SELECT id, name, pin, icon, color, created_at FROM users WHERE pin = ?
+		 AND (SELECT COUNT(*) FROM users WHERE pin = ?) = 1`,
+		pin, pin,
 	).Scan(&user.ID, &user.Name, &user.Pin, &user.Icon, &user.Color, &user.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get user by pin: %w", err)
@@ -536,4 +561,3 @@ func GetUserIDFromSession(token string) (int, error) {
 	}
 	return userID, nil
 }
-

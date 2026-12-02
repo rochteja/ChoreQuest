@@ -1,21 +1,42 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"chorequest/internal/db"
 	"chorequest/internal/middleware"
+	"chorequest/internal/models"
 )
 
+func isFourDigitPIN(pin string) bool {
+	return len(pin) == 4 && strings.Trim(pin, "0123456789") == ""
+}
+
+func readAccessPINs(w http.ResponseWriter) (site, admin string, ok bool) {
+	for _, setting := range []struct {
+		key string
+		dst *string
+	}{{"site_pin", &site}, {"admin_pin", &admin}} {
+		value, err := db.GetSetting(setting.key)
+		if err != nil {
+			log.Printf("read %s setting: %v", setting.key, err)
+			jsonErr(w, 500, "could not verify PIN")
+			return "", "", false
+		}
+		*setting.dst = value
+	}
+	return site, admin, true
+}
+
 // POST /api/login
-// Unified login endpoint - single PIN entry
-// 0000 = default site access (no specific user)
-// 1234 = admin access
-// User PIN = that user logged in
+// UnifiedLogin accepts the configured site PIN, admin PIN, or an individual user PIN.
 func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Pin string `json:"pin"`
@@ -26,16 +47,46 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.Pin == "" {
-		jsonErr(w, 400, "pin is required")
+	if !isFourDigitPIN(body.Pin) {
+		jsonErr(w, 400, "PIN must be four digits")
 		return
 	}
 
-	// Always grant site access (this is the site PIN)
+	sitePIN, adminPIN, ok := readAccessPINs(w)
+	if !ok {
+		return
+	}
+	loginType := "guest"
+	var user *models.User
+	if body.Pin == adminPIN {
+		loginType = "admin"
+	} else if body.Pin != sitePIN {
+		var err error
+		user, err = db.GetUserByPin(body.Pin)
+		if errors.Is(err, sql.ErrNoRows) {
+			jsonErr(w, 401, "invalid pin")
+			return
+		}
+		if err != nil {
+			log.Printf("user PIN lookup failed: %v", err)
+			jsonErr(w, 500, "could not verify PIN")
+			return
+		}
+		loginType = "user"
+	}
+
 	siteToken := randToken()
 	if siteToken == "" {
 		jsonErr(w, 500, "could not create session")
 		return
+	}
+	var identityToken string
+	if loginType != "guest" {
+		identityToken = randToken()
+		if identityToken == "" {
+			jsonErr(w, 500, "could not create session")
+			return
+		}
 	}
 	expiresAt := time.Now().Add(30 * 24 * time.Hour)
 	if err := middleware.CreateSiteSession(siteToken, expiresAt); err != nil {
@@ -46,52 +97,19 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 
 	response := map[string]interface{}{
 		"site_token": siteToken,
-		"type":       "user",
+		"type":       loginType,
 	}
 
-	// Check if it's the admin PIN (1234)
-	if body.Pin == "1234" {
-		adminToken := randToken()
-		if adminToken == "" {
-			jsonErr(w, 500, "could not create session")
-			return
-		}
-		log.Printf("admin login success")
-		middleware.CreateSession(adminToken)
-		http.SetCookie(w, &http.Cookie{
-			Name:     "admin_token",
-			Value:    adminToken,
-			Path:     "/",
-			HttpOnly: false,
-			SameSite: http.SameSiteLaxMode,
-		})
-		response["admin_token"] = adminToken
-		response["type"] = "admin"
-		jsonOK(w, response)
-		return
-	}
-
-	// Check if it's a user PIN
-	user, err := db.GetUserByPin(body.Pin)
-	if err == nil {
-		// User found
-		userToken := randToken()
-		if userToken == "" {
-			jsonErr(w, 500, "could not create session")
-			return
-		}
-
-		if err := db.CreateUserSession(userToken, user.ID, expiresAt); err != nil {
+	if user != nil {
+		if err := db.CreateUserSession(identityToken, user.ID, expiresAt); err != nil {
+			middleware.DeleteSiteSession(siteToken)
 			log.Printf("user session create failed: %v", err)
 			jsonErr(w, 500, "could not create session")
 			return
 		}
-
-		log.Printf("user login success: user=%d (%s)", user.ID, user.Name)
-
 		http.SetCookie(w, &http.Cookie{
 			Name:     "user_token",
-			Value:    userToken,
+			Value:    identityToken,
 			Path:     "/",
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode,
@@ -99,15 +117,19 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 			MaxAge:   30 * 24 * 60 * 60,
 		})
 
-		response["user_token"] = userToken
+		response["user_token"] = identityToken
 		response["user"] = user
-		response["type"] = "user"
-		jsonOK(w, response)
-		return
+	} else {
+		http.SetCookie(w, &http.Cookie{Name: "user_token", Path: "/", HttpOnly: true, MaxAge: -1})
+	}
+	if loginType == "admin" {
+		middleware.CreateSession(identityToken)
+		http.SetCookie(w, &http.Cookie{Name: "admin_token", Value: identityToken, Path: "/", SameSite: http.SameSiteLaxMode})
+		response["admin_token"] = identityToken
+	} else {
+		http.SetCookie(w, &http.Cookie{Name: "admin_token", Path: "/", MaxAge: -1})
 	}
 
-	// PIN "0000" or unrecognized PIN = default site access
-	log.Printf("default site access granted (PIN: %s)", body.Pin)
 	http.SetCookie(w, &http.Cookie{
 		Name:     "site_token",
 		Value:    siteToken,
@@ -117,7 +139,6 @@ func UnifiedLogin(w http.ResponseWriter, r *http.Request) {
 		Expires:  expiresAt,
 		MaxAge:   30 * 24 * 60 * 60,
 	})
-	response["type"] = "guest"
 	jsonOK(w, response)
 }
 
@@ -271,6 +292,35 @@ func ListUsers(w http.ResponseWriter, r *http.Request) {
 
 // Admin endpoints
 
+func validateUserPIN(w http.ResponseWriter, pin string) bool {
+	if !isFourDigitPIN(pin) {
+		jsonErr(w, 400, "PIN must be four digits")
+		return false
+	}
+	sitePIN, adminPIN, ok := readAccessPINs(w)
+	if !ok {
+		return false
+	}
+	if pin == sitePIN || pin == adminPIN {
+		jsonErr(w, 400, "Choose a PIN other than the site or admin PIN")
+		return false
+	}
+	return true
+}
+
+func userWriteError(w http.ResponseWriter, err error) {
+	if errors.Is(err, db.ErrUserPINInUse) {
+		jsonErr(w, 409, "That PIN is already in use")
+		return
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		jsonErr(w, 404, "User not found")
+		return
+	}
+	log.Printf("save user failed: %v", err)
+	jsonErr(w, 500, "could not save user")
+}
+
 // POST /api/admin/users
 // Create a new user
 func CreateUser(w http.ResponseWriter, r *http.Request) {
@@ -285,20 +335,22 @@ func CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.Name == "" || body.Pin == "" {
-		jsonErr(w, 400, "name and pin are required")
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		jsonErr(w, 400, "name is required")
+		return
+	}
+	if !validateUserPIN(w, body.Pin) {
 		return
 	}
 
 	userID, err := db.CreateUser(body.Name, body.Pin, body.Icon, body.Color)
 	if err != nil {
-		log.Printf("create user failed: %v", err)
-		jsonErr(w, 500, "could not create user")
+		userWriteError(w, err)
 		return
 	}
 
-	user, _ := db.GetUser(userID)
-	jsonOK(w, user)
+	writeSavedUser(w, userID)
 }
 
 // PUT /api/admin/users/{id}
@@ -312,22 +364,39 @@ func UpdateUserAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Name  string `json:"name"`
-		Icon  string `json:"icon"`
-		Color string `json:"color"`
+		Name  string  `json:"name"`
+		Pin   *string `json:"pin"`
+		Icon  *string `json:"icon"`
+		Color *string `json:"color"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonErr(w, 400, "bad request")
 		return
 	}
 
-	if err := db.UpdateUser(userID, body.Name, body.Icon, body.Color); err != nil {
-		log.Printf("update user failed: %v", err)
-		jsonErr(w, 500, "could not update user")
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		jsonErr(w, 400, "name is required")
+		return
+	}
+	if body.Pin != nil && !validateUserPIN(w, *body.Pin) {
+		return
+	}
+	if err := db.UpdateUser(userID, body.Name, body.Pin, body.Icon, body.Color); err != nil {
+		userWriteError(w, err)
 		return
 	}
 
-	user, _ := db.GetUser(userID)
+	writeSavedUser(w, userID)
+}
+
+func writeSavedUser(w http.ResponseWriter, userID int) {
+	user, err := db.GetUser(userID)
+	if err != nil {
+		log.Printf("fetch saved user failed: %v", err)
+		jsonErr(w, 500, "could not fetch saved user")
+		return
+	}
 	jsonOK(w, user)
 }
 

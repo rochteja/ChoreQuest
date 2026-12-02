@@ -1,145 +1,103 @@
 // ===== USER MANAGEMENT (ADMIN) =====
 
 async function loadAdminUsers() {
+  const el = document.getElementById('admin-page-users');
+  el.textContent = 'Loading users…';
   try {
     const users = await api.get('/api/users');
-    state.users = users || [];
-    renderAdminUsers();
+    el.innerHTML = `
+      <div class="section-header">
+        <span class="section-title">User Management</span>
+        <button class="btn btn-primary btn-sm" data-user-action="add">${svgIcon('plus')} Add User</button>
+      </div>
+      <p>Each user signs in with their own four-digit access PIN.</p>
+      ${users.length ? `
+        <div class="card"><div class="table-wrap"><table>
+          <thead><tr><th>Name</th><th>Actions</th></tr></thead>
+          <tbody>${users.map(user => `
+            <tr>
+              <td>${escHtml(user.name)}</td>
+              <td style="white-space:nowrap">
+                <button class="btn btn-ghost btn-icon" data-user-action="edit" data-user-id="${user.id}" title="Edit user" aria-label="Edit user">${svgIcon('pencil')}</button>
+                <button class="btn btn-ghost btn-icon" data-user-action="delete" data-user-id="${user.id}" title="Delete user" aria-label="Delete user">${svgIcon('trash')}</button>
+              </td>
+            </tr>`).join('')}</tbody>
+        </table></div></div>` : '<div class="empty-state"><p>No users yet.</p></div>'}`;
+    el.onclick = event => {
+      const button = event.target.closest('[data-user-action]');
+      if (!button) return;
+      const action = button.dataset.userAction;
+      if (action === 'add') {
+        openUserEditor();
+      } else {
+        const user = users.find(user => user.id === Number(button.dataset.userId));
+        if (action === 'edit') openUserEditor(user);
+        if (action === 'delete') removeAdminUser(user, button);
+      }
+    };
   } catch (e) {
-    toast('Failed to load users', 'error');
-    console.error(e);
+    el.textContent = `Could not load users: ${e.message}`;
   }
 }
 
-function renderAdminUsers() {
-  const el = document.getElementById('admin-page-users');
-  if (!el) return;
+function openUserEditor(user) {
+  createModal('user-modal', user ? 'Edit User' : 'Add User', `
+    <form id="user-editor">
+      <div class="form-group">
+        <label class="form-label" for="user-name">Name</label>
+        <input class="form-input" id="user-name" name="name" value="${escHtml(user?.name ?? '')}" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="user-pin">${user ? 'New access PIN (leave blank to keep current PIN)' : 'Access PIN'}</label>
+        <input class="form-input" id="user-pin" name="pin" type="password" inputmode="numeric"
+          autocomplete="new-password" pattern="[0-9]{4}" maxlength="4" ${user ? '' : 'required'}>
+      </div>
+      <p class="pin-error" role="alert"></p>
+    </form>`, `
+    <button class="btn btn-secondary" onclick="closeModal('user-modal')">Cancel</button>
+    <button class="btn btn-primary" type="submit" form="user-editor">Save</button>`);
 
-  let html = `
-    <div class="section-header">
-      <span class="section-title">User Management</span>
-      <button class="btn btn-primary btn-sm" onclick="openCreateUserModal()">
-        ${svgIcon('plus')} Add User
-      </button>
-    </div>
-    <div style="font-size:.85rem;color:var(--text2);margin-bottom:16px;line-height:1.4">
-      <strong>Users</strong> can log in with their own PIN and are identified for push notifications and task assignments.
-      Only the <strong>Admin PIN (1234)</strong> allows administrative access to this management page.
-    </div>`;
-
-  if (!state.users.length) {
-    html += `<div class="empty-state">${svgIcon('users')}<p>No users yet. Create one to get started.</p></div>`;
-  } else {
-    html += `<div class="card"><div class="table-wrap"><table>
-      <thead><tr><th>Name</th><th>PIN</th><th>Created</th><th>Actions</th></tr></thead>
-      <tbody>`;
-    
-    state.users.forEach(user => {
-      const created = user.created_at ? new Date(user.created_at).toLocaleDateString() : '—';
-      html += `<tr>
-        <td><div style="display:flex;align-items:center;gap:10px">
-          <div style="width:32px;height:32px;border-radius:50%;background:${user.color}22;display:flex;align-items:center;justify-content:center;font-size:1.1rem">${user.icon || '👤'}</div>
-          <span style="font-weight:600">${escHtml(user.name)}</span>
-        </div></td>
-        <td><code style="background:var(--bg2);padding:2px 6px;border-radius:4px;font-size:.85rem">${user.pin}</code></td>
-        <td style="font-size:.85rem;color:var(--text2)">${created}</td>
-        <td style="white-space:nowrap">
-          <button class="btn btn-ghost btn-icon" onclick="openEditUserModal(${user.id})" title="Edit">${svgIcon('pencil')}</button>
-          <button class="btn btn-ghost btn-icon" onclick="deleteUser(${user.id},'${escHtml(user.name)}')" title="Delete">${svgIcon('trash-2')}</button>
-        </td>
-      </tr>`;
-    });
-    
-    html += '</tbody></table></div></div>';
-  }
-
-  el.innerHTML = html;
-}
-
-function openCreateUserModal() {
-  const name = prompt('Enter user name:');
-  if (!name) return;
-
-  const pin = prompt('Enter 4-digit PIN:');
-  if (!pin || pin.length !== 4 || !/^\d+$/.test(pin)) {
-    toast('PIN must be 4 digits', 'error');
-    return;
-  }
-
-  createUser(name, pin);
-}
-
-function openEditUserModal(userId) {
-  const user = state.users.find(u => u.id === userId);
-  if (!user) return;
-
-  const newName = prompt('Edit user name:', user.name);
-  if (!newName) return;
-
-  const newPin = prompt('Edit 4-digit PIN:', user.pin);
-  if (!newPin || newPin.length !== 4 || !/^\d+$/.test(newPin)) {
-    toast('PIN must be 4 digits', 'error');
-    return;
-  }
-
-  updateUser(userId, newName, newPin);
-}
-
-async function createUser(name, pin) {
-  if (!name.trim() || !pin) {
-    toast('Name and PIN are required', 'error');
-    return;
-  }
-
-  try {
-    const result = await api.post('/api/admin/users', {
-      name: name.trim(),
-      pin: pin,
-      icon: '👤',
-      color: '#' + Math.floor(Math.random()*16777215).toString(16)
-    });
-    
-    if (result) {
-      toast(`User "${name}" created successfully`, 'success');
-      loadAdminUsers();
+  const form = document.getElementById('user-editor');
+  const saveButton = document.querySelector('[form="user-editor"]');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const error = form.querySelector('[role="alert"]');
+    const data = new FormData(form);
+    const name = data.get('name').trim();
+    const pin = data.get('pin');
+    if (!name) {
+      error.textContent = 'Name is required';
+      return;
     }
-  } catch (e) {
-    toast('Failed to create user', 'error');
-    console.error(e);
-  }
-}
 
-async function updateUser(userId, name, pin) {
-  if (!name.trim() || !pin) {
-    toast('Name and PIN are required', 'error');
-    return;
-  }
-
-  try {
-    const result = await api.put(`/api/admin/users/${userId}`, {
-      name: name.trim(),
-      pin: pin
-    });
-    
-    if (result) {
-      toast(`User updated successfully`, 'success');
-      loadAdminUsers();
+    error.textContent = '';
+    saveButton.disabled = true;
+    try {
+      if (user) {
+        await api.put(`/api/admin/users/${user.id}`, pin ? { name, pin } : { name });
+      } else {
+        await api.post('/api/admin/users', { name, pin });
+      }
+      closeModal('user-modal');
+      toast(user ? 'User updated' : 'User added', 'success');
+      await loadAdminUsers();
+    } catch (e) {
+      error.textContent = `Could not save user: ${e.message}`;
+    } finally {
+      saveButton.disabled = false;
     }
-  } catch (e) {
-    toast('Failed to update user', 'error');
-    console.error(e);
-  }
+  });
 }
 
-async function deleteUser(userId, userName) {
-  if (!confirm(`Delete user "${userName}"? This cannot be undone.`)) return;
-
+async function removeAdminUser(user, button) {
+  if (!confirm(`Delete "${user.name}"? This cannot be undone.`)) return;
+  button.disabled = true;
   try {
-    await api.delete(`/api/admin/users/${userId}`);
-    toast(`User "${userName}" deleted`, 'success');
-    loadAdminUsers();
+    await api.del(`/api/admin/users/${user.id}`);
+    toast('User deleted', 'success');
+    await loadAdminUsers();
   } catch (e) {
-    toast('Failed to delete user', 'error');
-    console.error(e);
+    toast(`Could not delete user: ${escHtml(e.message)}`, 'error');
+    button.disabled = false;
   }
 }

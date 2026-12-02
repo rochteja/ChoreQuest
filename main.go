@@ -44,6 +44,21 @@ func main() {
 		}
 	}()
 
+	log.Printf("ChoreQuest listening on :%s", port)
+
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           middleware.RequestLogger(middleware.RequireSitePin(newAppMux())),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
+		log.Fatalf("server: %v", err)
+	}
+}
+
+func newAppMux() *http.ServeMux {
 	mux := http.NewServeMux()
 
 	// Static files
@@ -75,6 +90,7 @@ func main() {
 
 	// Site lock screen (frontend uses this for initial PIN entry)
 	mux.HandleFunc("POST /api/site/login", handlers.UnifiedLogin)
+	mux.HandleFunc("GET /api/site/check", handlers.SiteCheck)
 
 	// User auth endpoints (kept for compatibility, but /api/login is primary)
 	mux.HandleFunc("POST /api/users/login", handlers.UserLogin)
@@ -163,21 +179,7 @@ func main() {
 	mux.Handle("POST /api/admin/query", admin(http.HandlerFunc(handlers.RunQuery)))
 	mux.Handle("GET /api/admin/backup", admin(http.HandlerFunc(handlers.BackupDatabase)))
 
-	log.Printf("ChoreQuest listening on :%s", port)
-
-	siteGated := middleware.RequireSitePin(mux)
-	logged := middleware.RequestLogger(siteGated)
-
-	server := &http.Server{
-		Addr:              ":" + port,
-		Handler:           logged,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatalf("server: %v", err)
-	}
+	return mux
 }
 
 func serveIndex(w http.ResponseWriter, r *http.Request) {
