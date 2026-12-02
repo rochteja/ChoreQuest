@@ -7,3 +7,4 @@ gen_icons.py
 .git
 .gitignore
 README.md
+alexa-lambda/
